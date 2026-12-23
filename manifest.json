@@ -1,0 +1,14 @@
+{
+  "name": "FoodCompare India",
+  "short_name": "FoodCompare",
+  "description": "Compare Zomato, Swiggy, Ownly & Toing — see the real final price before you order",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f97316",
+  "theme_color": "#f97316",
+  "orientation": "portrait-primary",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
