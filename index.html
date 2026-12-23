@@ -193,6 +193,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;backg
     </div>
     <span class="locerr" id="locerr"></span>
   </div>
+  <!-- PC Server URL (optional — for real cart totals) -->
+  <div style="margin-top:8px;display:flex;gap:7px;align-items:center">
+    <input id="pcApiInput" type="text" placeholder="🏠 PC server URL (optional) — for real cart price"
+           style="flex:1;padding:9px 12px;border:1.5px solid var(--border);border-radius:10px;font-size:12px;color:var(--sub);background:var(--card);outline:none"
+           oninput="setPcApi(this.value)"/>
+    <span id="pcApiStatus" style="font-size:11px;color:var(--sub);white-space:nowrap"></span>
+  </div>
 </div>
 
 <!-- FILTER BAR -->
@@ -235,6 +242,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;backg
 
 <script>
 var API = 'https://food-compare-api-95u9.onrender.com';
+var PC_API = localStorage.getItem('fc_pc_api') || '';  // user's home PC server URL
 var lat = null, lng = null;
 var currentQuery = '';
 var swiggyData = [];
@@ -246,7 +254,51 @@ var hist = JSON.parse(localStorage.getItem('fc_h') || '[]');
 var suggTimer = null;
 var activeSugg = -1;
 
-function init() { renderHist(); getLoc(); }
+// ── PC SERVER ──
+function setPcApi(url) {
+  PC_API = url.trim();
+  localStorage.setItem('fc_pc_api', PC_API);
+  var el = document.getElementById('pcApiStatus');
+  if (!PC_API) { el.textContent=''; el.style.color=''; return; }
+  el.textContent = 'checking…'; el.style.color='#f59e0b';
+  fetch(PC_API + '/health').then(function(r){return r.json();}).then(function(d) {
+    el.textContent = d.ready ? '✅ PC server connected' : '⏳ PC server starting…';
+    el.style.color = d.ready ? 'var(--green)' : '#f59e0b';
+  }).catch(function(){ el.textContent = '❌ Not reachable'; el.style.color='var(--red)'; });
+}
+
+// Fetch real cart total from PC server for a specific card
+function fetchRealCartPrice(idx, btn) {
+  if (!PC_API) {
+    alert('Set your PC server URL first — paste the URL shown when you run START.bat on your home PC.');
+    return;
+  }
+  var item = swiggyData[idx];
+  btn.textContent = '⏳ Fetching…'; btn.disabled = true;
+  fetch(PC_API + '/cart-total?dish=' + encodeURIComponent(item.dishName) + '&restaurant=' + encodeURIComponent(item.restaurant) + '&lat=' + lat + '&lng=' + lng)
+    .then(function(r){return r.json();})
+    .then(function(d) {
+      if (d.error) { alert(d.error); btn.textContent = '💰 Real Price'; btn.disabled=false; return; }
+      // Store as real offer result
+      if (!offerState[idx]) offerState[idx]={};
+      offerState[idx].deliveryFee   = d.deliveryFee || 0;
+      offerState[idx].offerType     = 'flat';
+      offerState[idx].offerAmount   = d.couponDiscount || 0;
+      offerState[idx].realTotal     = d.totalPayable;
+      offerState[idx].realCoupon    = d.bestCoupon;
+      offerState[idx].realDelivery  = d.deliveryFee;
+      offerState[idx].realPlatform  = d.platformFee;
+      offerState[idx].realTaxes     = d.taxes;
+      offerState[idx].realItemPrice = d.itemPrice;
+      renderAll();
+    }).catch(function(){ alert('PC server not reachable. Make sure START.bat is running on your home PC.'); btn.textContent='💰 Real Price'; btn.disabled=false; });
+}
+
+function init() {
+  renderHist(); getLoc();
+  var saved = localStorage.getItem('fc_pc_api') || '';
+  if (saved) { document.getElementById('pcApiInput').value = saved; setPcApi(saved); }
+}
 
 // ── LOCATION ──
 function getLoc() {
@@ -394,6 +446,8 @@ function sortedData() {
 function calcFinal(idx) {
   var s = offerState[idx]||{}, item = swiggyData[idx];
   if (!item || item.itemPrice===null) return { final: null };
+  // Real cart total from PC server takes priority
+  if (s.realTotal) return { price: s.realItemPrice||item.itemPrice, delivery:s.realDelivery||0, discount:(s.realItemPrice+s.realDelivery-s.realTotal)||0, final: s.realTotal, warn:'' };
   var price=item.itemPrice, delivery=parseFloat(s.deliveryFee)||0;
   var offerType=s.offerType||'none', offerAmt=parseFloat(s.offerAmount)||0;
   var minOrder=parseFloat(s.minOrder)||0, discount=0, warn='';
@@ -422,14 +476,26 @@ function setOffer(idx, field, value) {
 }
 
 function buildOfferResult(idx) {
-  var calc=calcFinal(idx), s=offerState[idx]||{};
+  var s=offerState[idx]||{};
+  var calc=calcFinal(idx);
   if (!calc || calc.final===null) return '';
   var html='<div class="offer-result">';
-  html+='<div class="offer-result-row"><span>Item price</span><span>₹'+calc.price+'</span></div>';
-  if (calc.delivery>0) html+='<div class="offer-result-row"><span>Delivery fee</span><span>₹'+calc.delivery+'</span></div>';
-  if (calc.discount>0) html+='<div class="offer-result-row" style="color:var(--green)"><span>Discount</span><span>− ₹'+calc.discount+'</span></div>';
-  html+='<div class="offer-result-row total"><span>Total payable</span><span>₹'+calc.final+'</span></div>';
-  if (calc.warn) html+='<div class="offer-warn">⚠️ '+calc.warn+'</div>';
+  // Real cart data from PC server takes priority
+  if (s.realTotal) {
+    html+='<div style="font-size:11px;font-weight:700;color:var(--blue);margin-bottom:5px">✅ Real cart price (from your PC)</div>';
+    html+='<div class="offer-result-row"><span>Item price</span><span>₹'+(s.realItemPrice||calc.price)+'</span></div>';
+    if (s.realDelivery>0) html+='<div class="offer-result-row"><span>Delivery fee</span><span>₹'+s.realDelivery+'</span></div>';
+    if (s.realPlatform>0) html+='<div class="offer-result-row"><span>Platform fee</span><span>₹'+s.realPlatform+'</span></div>';
+    if (s.realTaxes>0) html+='<div class="offer-result-row"><span>Taxes</span><span>₹'+s.realTaxes+'</span></div>';
+    if (s.realCoupon) html+='<div class="offer-result-row" style="color:var(--blue)"><span>Coupon: '+s.realCoupon+'</span><span>− ₹'+(s.realItemPrice+s.realDelivery+s.realPlatform+s.realTaxes-s.realTotal||0)+'</span></div>';
+    html+='<div class="offer-result-row total"><span>Real total payable</span><span>₹'+s.realTotal+'</span></div>';
+  } else {
+    html+='<div class="offer-result-row"><span>Item price</span><span>₹'+calc.price+'</span></div>';
+    if (calc.delivery>0) html+='<div class="offer-result-row"><span>Delivery fee</span><span>₹'+calc.delivery+'</span></div>';
+    if (calc.discount>0) html+='<div class="offer-result-row" style="color:var(--green)"><span>Discount</span><span>− ₹'+calc.discount+'</span></div>';
+    html+='<div class="offer-result-row total"><span>Total payable</span><span>₹'+calc.final+'</span></div>';
+    if (calc.warn) html+='<div class="offer-warn">⚠️ '+calc.warn+'</div>';
+  }
   html+='</div>'; return html;
 }
 
@@ -503,6 +569,10 @@ function mkSwiggyCard(item, idx, isBest, calc) {
     offerHtml='<div class="offer-toggle" onclick="toggleOffer('+idx+')">🏷 '+(s.expanded?'Hide offer calculator':'Has an offer? Calculate real price')+'</div>';
     if (s.expanded) {
       offerHtml+='<div class="offer-box open" id="obox-'+idx+'"><h4>'+item.restaurant+'</h4>';
+      // Real cart price button (only when PC server URL is set)
+      if (PC_API) {
+        offerHtml+='<button style="width:100%;padding:10px;background:var(--blue);color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:10px" onclick="fetchRealCartPrice('+idx+',this)">💰 Fetch Real Cart Price (with coupons)</button>';
+      }
       offerHtml+='<div class="offer-row"><label>Delivery fee (₹)</label><input type="number" inputmode="decimal" placeholder="0" value="'+(s.deliveryFee||'')+'" oninput="setOffer('+idx+',\'deliveryFee\',this.value)"/></div>';
       offerHtml+='<div class="offer-row"><label>Offer type</label><select onchange="setOffer('+idx+',\'offerType\',this.value)">';
       offerHtml+='<option value="none"'+(!s.offerType||s.offerType==='none'?' selected':'')+'>No offer</option>';
