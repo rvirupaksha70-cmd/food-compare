@@ -1,0 +1,18 @@
+{
+  "name": "foodcompare-pc",
+  "version": "1.0.0",
+  "description": "FoodCompare PC server - real Swiggy cart totals with coupons via Playwright",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "setup": "node src/setup.js",
+    "install-browser": "npx playwright install chromium"
+  },
+  "dependencies": {
+    "express": "4.18.2",
+    "cors": "2.8.5",
+    "playwright": "1.40.1",
+    "open": "8.4.2",
+    "localtunnel": "2.0.2"
+  }
+}
