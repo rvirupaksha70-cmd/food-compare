@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="FoodCompare"/>
+<meta name="theme-color" content="#f97316"/>
+<title>FoodCompare</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+:root{
+  --or:#f97316;--bg:#f1f5f9;--card:#fff;--text:#0f172a;--sub:#64748b;
+  --border:#e2e8f0;--green:#15803d;--gbg:#dcfce7;--gborder:#86efac;
+  --red:#b91c1c;--rbg:#fee2e2;--amber:#92400e;--abg:#fef3c7;
+  --blue:#1d4ed8;--bbg:#dbeafe;--bborder:#93c5fd;
+  --r:14px;--sh:0 2px 12px rgba(0,0,0,.06);
+}
+body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;background:var(--bg);color:var(--text);min-height:100dvh;padding-bottom:60px}
+
+/* HEADER */
+.hdr{background:linear-gradient(150deg,#ea580c,#f97316,#fb923c);color:#fff;padding:52px 16px 20px;position:relative;overflow:hidden}
+.hdr::before{content:'';position:absolute;right:-40px;top:-40px;width:200px;height:200px;background:rgba(255,255,255,.07);border-radius:50%}
+.hdr h1{font-size:26px;font-weight:800;letter-spacing:-.5px;position:relative}
+.hdr p{font-size:12px;opacity:.8;margin-top:3px;position:relative}
+.hdr-tags{display:flex;gap:7px;margin-top:11px;flex-wrap:wrap;position:relative}
+.htag{padding:4px 11px;border-radius:20px;font-size:11px;font-weight:700}
+.htag.a{background:rgba(255,255,255,.25);color:#fff}
+.htag.m{background:rgba(0,0,0,.2);color:rgba(255,255,255,.8)}
+
+/* SEARCH */
+.sarea{padding:14px 14px 10px}
+.srow{display:flex;gap:9px}
+.srow input{flex:1;padding:14px 15px;border:1.5px solid var(--border);border-radius:var(--r);font-size:16px;color:var(--text);background:var(--card);box-shadow:var(--sh);outline:none;min-width:0}
+.srow input:focus{border-color:var(--or)}
+.srow input::placeholder{color:#cbd5e1}
+.goBtn{padding:14px 20px;background:var(--or);color:#fff;border:none;border-radius:var(--r);font-size:15px;font-weight:700;cursor:pointer;white-space:nowrap;box-shadow:var(--sh)}
+.goBtn:active{opacity:.85}
+.goBtn.busy{opacity:.6;pointer-events:none}
+
+/* LOCATION */
+.locrow{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.locbtn{display:flex;align-items:center;gap:6px;padding:8px 13px;background:var(--card);border:1.5px solid var(--border);border-radius:30px;font-size:12px;font-weight:500;color:var(--sub);cursor:pointer;box-shadow:var(--sh)}
+.locbtn:active{opacity:.8}
+.dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.dot.on{background:#22c55e;animation:pulse 2s infinite}
+.dot.off{background:#94a3b8}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.locerr{font-size:11px;color:var(--red)}
+
+/* SORT BAR */
+.sortbar{display:flex;gap:7px;overflow-x:auto;padding:0 14px 12px;scrollbar-width:none;white-space:nowrap}
+.sortbar::-webkit-scrollbar{display:none}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:8px 13px;border:1.5px solid var(--border);border-radius:30px;background:var(--card);font-size:12px;font-weight:600;color:var(--sub);cursor:pointer;flex-shrink:0}
+.chip.on{background:var(--or);color:#fff;border-color:var(--or)}
+
+/* WINNER */
+.winner{margin:0 14px 14px;border-radius:var(--r);padding:14px 15px;display:none;background:var(--gbg);border:1.5px solid var(--gborder)}
+.winner.show{display:block}
+.wt{font-size:15px;font-weight:800;color:var(--green)}
+.ws{font-size:12px;color:#166534;margin-top:3px;line-height:1.5}
+
+/* RESULTS */
+.res{padding:0 14px}
+
+/* SECTION LABEL */
+.slbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:var(--sub);padding:4px 0 8px}
+
+/* CARD */
+.card{background:var(--card);border-radius:var(--r);box-shadow:var(--sh);border:1.5px solid var(--border);margin-bottom:11px;overflow:hidden}
+.card.best{border-color:var(--green);box-shadow:0 0 0 3px rgba(21,128,61,.09),var(--sh)}
+
+.ctop{display:flex;gap:10px;padding:13px 14px 10px;align-items:flex-start}
+.cico{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0;margin-top:1px}
+.cleft{flex:1;min-width:0}
+.csrc{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--sub);margin-bottom:3px}
+.cdish{font-size:15px;font-weight:700;line-height:1.3}
+.crest{font-size:12px;color:var(--sub);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.carea{font-size:11px;color:#94a3b8;margin-top:1px}
+.cprc{text-align:right;flex-shrink:0}
+.cpval{font-size:26px;font-weight:800;line-height:1}
+.cpval.green{color:var(--green)}
+.cplbl{font-size:10px;color:var(--sub);margin-top:2px}
+
+.cmeta{display:flex;gap:10px;flex-wrap:wrap;padding:0 14px 9px}
+.cm{font-size:12px;color:var(--sub)}
+.cm strong{color:var(--text);font-weight:700}
+
+.cbadges{display:flex;gap:6px;flex-wrap:wrap;padding:0 14px 10px}
+.badge{font-size:11px;font-weight:700;padding:3px 9px;border-radius:20px}
+.b0{background:var(--gbg);color:var(--green)}
+.b1{background:var(--bbg);color:var(--blue)}
+.b2{background:#fef9c3;color:#854d0e}
+
+.cbtns{display:flex;gap:8px;padding:0 14px 13px}
+.bapp{flex:2;padding:11px;background:var(--or);color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;text-align:center;text-decoration:none;display:block}
+.bweb{flex:1;padding:11px;background:var(--bg);color:var(--text);border:1.5px solid var(--border);border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;text-align:center;text-decoration:none;display:block}
+.bapp:active,.bweb:active{opacity:.8}
+
+/* ZOMATO MANUAL */
+.zmeta{padding:0 14px 6px;font-size:12px;color:var(--sub);line-height:1.5}
+.zprow{display:flex;align-items:center;gap:9px;padding:0 14px 12px}
+.zprow label{font-size:13px;font-weight:600;color:var(--sub);flex-shrink:0}
+.zprow input{flex:1;padding:11px 13px;border:1.5px solid var(--border);border-radius:10px;font-size:21px;font-weight:800;text-align:right;background:var(--bg);outline:none;color:var(--text)}
+.zprow input:focus{border-color:var(--or);background:#fff}
+.zprow .rs{font-size:17px;color:var(--sub);font-weight:700;flex-shrink:0}
+
+/* SKELETONS */
+.skel{background:var(--card);border-radius:var(--r);height:130px;margin-bottom:11px;overflow:hidden;border:1.5px solid var(--border);position:relative}
+.skel::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(241,245,249,.9),transparent);animation:sh 1.3s infinite}
+@keyframes sh{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+
+/* EMPTY */
+.empty{padding:36px 20px;text-align:center;color:var(--sub)}
+.empty h3{font-size:16px;font-weight:700;color:var(--text);margin-bottom:6px}
+.empty p{font-size:13px;line-height:1.5}
+
+/* HISTORY */
+.histrow{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:6px 14px 10px}
+.histrow::-webkit-scrollbar{display:none}
+.hc{flex-shrink:0;display:flex;align-items:center;gap:5px;padding:7px 12px;background:var(--card);border:1.5px solid var(--border);border-radius:30px;font-size:13px;cursor:pointer;box-shadow:var(--sh)}
+.hc:active{opacity:.8}
+.hx{color:#94a3b8;font-size:17px;line-height:1}
+
+/* SETUP BANNER */
+.setup{margin:0 14px 14px;background:var(--bbg);border:1.5px solid var(--bborder);border-radius:var(--r);padding:14px}
+.setup h3{font-size:14px;font-weight:800;color:var(--blue);margin-bottom:8px}
+.setup p{font-size:12px;color:#1e40af;line-height:1.6;margin-bottom:8px}
+.setup input{width:100%;padding:11px 13px;border:1.5px solid var(--bborder);border-radius:10px;font-size:13px;color:var(--text);background:#fff;outline:none;margin-bottom:8px}
+.setup input:focus{border-color:var(--or)}
+.sbtn{padding:11px 20px;background:var(--or);color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;width:100%}
+
+/* HOWTO */
+.howto{margin:0 14px;background:var(--card);border-radius:var(--r);padding:16px;border:1.5px solid var(--border)}
+.howto h3{font-size:14px;font-weight:800;color:var(--or);margin-bottom:11px}
+.step{display:flex;gap:9px;align-items:flex-start;margin-bottom:9px}
+.sn{background:var(--or);color:#fff;font-size:11px;font-weight:800;min-width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}
+.st{font-size:13px;line-height:1.55}
+
+/* A2HS */
+.a2hs{margin:0 14px 14px;background:var(--bbg);border:1.5px solid var(--bborder);border-radius:var(--r);padding:12px 14px;font-size:12px;color:var(--blue);line-height:1.6;display:none}
+.a2hs.show{display:block}
+.a2hs strong{font-weight:700}
+.a2hs-x{float:right;cursor:pointer;font-size:20px;line-height:1;margin-left:8px}
+
+.seclbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:var(--sub);padding:14px 14px 6px}
+</style>
+</head>
+<body>
+
+<div class="hdr">
+  <h1>🍽 FoodCompare</h1>
+  <p>Real prices near you · Sorted low to high</p>
+  <div class="hdr-tags">
+    <span class="htag a">🟠 Swiggy — Auto fetch</span>
+    <span class="htag m">🔴 Zomato — 1 tap</span>
+  </div>
+</div>
+
+<div class="sarea">
+  <div class="srow">
+    <input id="qi" type="text" placeholder="Chicken Biryani, Pizza…" onkeydown="if(event.key==='Enter')go()"/>
+    <button class="goBtn" id="goBtn" onclick="go()">Search</button>
+  </div>
+  <div class="locrow">
+    <div class="locbtn" id="locbtn" onclick="getLoc()">
+      <div class="dot off" id="dot"></div>
+      <span id="loctxt">Tap to use your location</span>
+    </div>
+    <span class="locerr" id="locerr"></span>
+  </div>
+</div>
+
+<div class="a2hs" id="a2hs">
+  <span class="a2hs-x" onclick="this.parentElement.classList.remove('show')">×</span>
+  <strong>Add to Home Screen:</strong> Safari → Share ⬆ → Add to Home Screen
+</div>
+
+<!-- SETUP BANNER (shown when API not configured) -->
+<div class="setup" id="setupBanner" style="display:none">
+  <h3>⚙️ One-time setup needed</h3>
+  <p>To fetch Swiggy prices automatically, enter your backend URL below.<br>
+  <strong>Don't have one yet?</strong> Follow the setup guide in the email I sent you — takes 5 minutes on Render.com (free).</p>
+  <input id="apiInput" type="url" placeholder="https://your-app.onrender.com" value=""/>
+  <button class="sbtn" onclick="saveApi()">Save & Start Searching</button>
+</div>
+
+<div id="sortWrap" style="display:none;padding-top:2px">
+  <div class="sortbar">
+    <span class="chip on" data-s="price-asc"  onclick="setSort(this)">💰 Price ↑</span>
+    <span class="chip"    data-s="price-desc" onclick="setSort(this)">💰 Price ↓</span>
+    <span class="chip"    data-s="rating"     onclick="setSort(this)">⭐ Rating</span>
+    <span class="chip"    data-s="time"       onclick="setSort(this)">⏱ Fastest</span>
+    <span class="chip"    data-s="distance"   onclick="setSort(this)">📍 Nearest</span>
+  </div>
+</div>
+
+<div class="winner" id="winner"><div class="wt" id="wt"></div><div class="ws" id="ws"></div></div>
+
+<div id="res" class="res"></div>
+
+<div id="histSec" style="display:none">
+  <div class="seclbl">Recent Searches</div>
+  <div class="histrow" id="histrow"></div>
+</div>
+
+<div id="howtoSec">
+  <div class="seclbl">How it works</div>
+  <div class="howto">
+    <div class="step"><div class="sn">1</div><div class="st"><strong>Allow location</strong> — tap the location button so the app finds restaurants near you.</div></div>
+    <div class="step"><div class="sn">2</div><div class="st"><strong>Type a dish</strong> — e.g. "Chicken Biryani", "Burger", "Pizza" — and tap Search.</div></div>
+    <div class="step"><div class="sn">3</div><div class="st"><strong>Swiggy results appear automatically</strong> — real prices sorted low to high, with restaurant, rating and delivery time.</div></div>
+    <div class="step"><div class="sn">4</div><div class="st"><strong>For Zomato</strong> — tap "Open Zomato", find the dish, note the price, type it in. Takes 20 seconds.</div></div>
+    <div class="step"><div class="sn">5</div><div class="st">The <strong>green card</strong> is the cheapest. Order from there and save money every time.</div></div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════
+// CONFIG — stored in localStorage
+// ═══════════════════════════════════════════
+let API = localStorage.getItem('fc_api') || '';
+
+function saveApi() {
+  const v = document.getElementById('apiInput').value.trim().replace(/\/$/, '');
+  if (!v) return;
+  API = v;
+  localStorage.setItem('fc_api', v);
+  document.getElementById('setupBanner').style.display = 'none';
+  if (currentQuery) go();
+}
+
+// ═══════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════
+let lat = null, lng = null;
+let currentQuery = '';
+let swiggyData   = [];
+let zomatoPrice  = null;
+let sortBy       = 'price-asc';
+let hist         = JSON.parse(localStorage.getItem('fc_h') || '[]');
+
+// ═══════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════
+function init() {
+  renderHist();
+  if (!API) {
+    document.getElementById('setupBanner').style.display = 'block';
+    if (localStorage.getItem('fc_api_set')) {
+      document.getElementById('apiInput').value = '';
+    }
+  }
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (isIOS && !window.navigator.standalone && !localStorage.getItem('fc_a2hs')) {
+    document.getElementById('a2hs').classList.add('show');
+    localStorage.setItem('fc_a2hs', '1');
+  }
+  getLoc();
+}
+
+// ═══════════════════════════════════════════
+// LOCATION
+// ═══════════════════════════════════════════
+function getLoc() {
+  const dot  = document.getElementById('dot');
+  const txt  = document.getElementById('loctxt');
+  const err  = document.getElementById('locerr');
+  err.textContent = '';
+  txt.textContent = 'Getting location…';
+  dot.className = 'dot';
+
+  if (!navigator.geolocation) {
+    txt.textContent = 'GPS not supported';
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      lat = pos.coords.latitude.toFixed(6);
+      lng = pos.coords.longitude.toFixed(6);
+      dot.className = 'dot on';
+      txt.textContent = `📍 Located (${lat}, ${lng})`;
+      // Reverse geocode for friendly name
+      fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`)
+        .then(r => r.json())
+        .then(d => {
+          const a = d.address;
+          const name = a?.suburb || a?.neighbourhood || a?.city_district || a?.town || a?.city || '';
+          if (name) txt.textContent = `📍 ${name}`;
+        }).catch(() => {});
+    },
+    () => {
+      dot.className = 'dot off';
+      txt.textContent = 'Location denied — tap to retry';
+      document.getElementById('locerr').textContent = '';
+    },
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
+}
+
+// ═══════════════════════════════════════════
+// SEARCH
+// ═══════════════════════════════════════════
+async function go() {
+  const q = document.getElementById('qi').value.trim();
+  if (!q) { document.getElementById('qi').focus(); return; }
+
+  if (!lat || !lng) {
+    document.getElementById('locerr').textContent = '← Allow location first';
+    document.getElementById('locbtn').style.borderColor = 'var(--or)';
+    setTimeout(() => {
+      document.getElementById('locerr').textContent = '';
+      document.getElementById('locbtn').style.borderColor = '';
+    }, 3000);
+    return;
+  }
+
+  if (!API) {
+    document.getElementById('setupBanner').style.display = 'block';
+    document.getElementById('setupBanner').scrollIntoView({ behavior: 'smooth' });
+    return;
+  }
+
+  currentQuery = q;
+  swiggyData   = [];
+  zomatoPrice  = null;
+  saveHist(q);
+
+  document.getElementById('howtoSec').style.display = 'none';
+  document.getElementById('sortWrap').style.display = 'block';
+  document.getElementById('winner').classList.remove('show');
+
+  const btn = document.getElementById('goBtn');
+  btn.textContent = '…';
+  btn.classList.add('busy');
+
+  // Show skeletons
+  document.getElementById('res').innerHTML =
+    '<div class="seclbl">🟠 Swiggy</div>' +
+    [1,2,3].map(() => '<div class="skel"></div>').join('');
+
+  try {
+    const r    = await fetch(`${API}/search?query=${encodeURIComponent(q)}&lat=${lat}&lng=${lng}`);
+    const data = await r.json();
+    swiggyData = data.results || [];
+  } catch (e) {
+    swiggyData = [];
+  }
+
+  btn.textContent = 'Search';
+  btn.classList.remove('busy');
+  renderAll();
+}
+
+// ═══════════════════════════════════════════
+// SORT
+// ═══════════════════════════════════════════
+function setSort(chip) {
+  document.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
+  chip.classList.add('on');
+  sortBy = chip.dataset.s;
+  renderAll();
+}
+
+function sorted() {
+  const d = [...swiggyData];
+  switch (sortBy) {
+    case 'price-asc':  return d.sort((a,b) => a.itemPrice - b.itemPrice);
+    case 'price-desc': return d.sort((a,b) => b.itemPrice - a.itemPrice);
+    case 'rating':     return d.sort((a,b) => parseFloat(b.rating||0) - parseFloat(a.rating||0));
+    case 'time':       return d.sort((a,b) => (a.deliveryMins||999) - (b.deliveryMins||999));
+    case 'distance':   return d.sort((a,b) => (a.distanceKm||999) - (b.distanceKm||999));
+    default:           return d;
+  }
+}
+
+// ═══════════════════════════════════════════
+// RENDER
+// ═══════════════════════════════════════════
+function renderAll() {
+  renderWinner();
+  const c = document.getElementById('res');
+  c.innerHTML = '';
+
+  // All prices for winner calc
+  const allP = [
+    ...swiggyData.map(d => d.itemPrice),
+    ...(zomatoPrice !== null ? [zomatoPrice] : [])
+  ];
+  const minP = allP.length ? Math.min(...allP) : null;
+
+  // ── SWIGGY ──
+  const lbl = document.createElement('div');
+  lbl.className = 'seclbl';
+  lbl.textContent = swiggyData.length
+    ? `🟠 Swiggy — ${swiggyData.length} results`
+    : `🟠 Swiggy — No results near you`;
+  c.appendChild(lbl);
+
+  if (swiggyData.length === 0) {
+    const e = document.createElement('div');
+    e.className = 'empty';
+    e.innerHTML = `<h3>No results on Swiggy</h3><p>Swiggy couldn't find "<strong>${currentQuery}</strong>" near you.<br>Try a different spelling or dish name.</p>`;
+    c.appendChild(e);
+  } else {
+    sorted().forEach(item => {
+      const best = item.itemPrice === minP;
+      c.appendChild(mkSwiggyCard(item, best));
+    });
+  }
+
+  // ── ZOMATO ──
+  const zlbl = document.createElement('div');
+  zlbl.className = 'seclbl';
+  zlbl.style.paddingTop = '8px';
+  zlbl.textContent = '🔴 Zomato — tap to check price';
+  c.appendChild(zlbl);
+  c.appendChild(mkZomatoCard(zomatoPrice === minP && zomatoPrice !== null && allP.length > 1));
+}
+
+function mkSwiggyCard(item, best) {
+  const card = document.createElement('div');
+  card.className = 'card' + (best ? ' best' : '');
+
+  const badges = [];
+  if (best)              badges.push({ c: 'b0', t: '✓ CHEAPEST' });
+  if (item.isBestseller) badges.push({ c: 'b2', t: '🔥 Bestseller' });
+  if (item.offerText)    badges.push({ c: 'b1', t: `🏷 ${item.offerText}` });
+
+  card.innerHTML = `
+    <div class="ctop">
+      <div class="cico" style="background:#fff5ec">🟠</div>
+      <div class="cleft">
+        <div class="csrc">Swiggy</div>
+        <div class="cdish">${item.dishName}</div>
+        <div class="crest">${item.restaurant}</div>
+        <div class="carea">${item.area}</div>
+      </div>
+      <div class="cprc">
+        <div class="cpval${best ? ' green' : ''}">₹${item.itemPrice}</div>
+        <div class="cplbl">item price</div>
+      </div>
+    </div>
+    ${(item.rating || item.deliveryMins || item.distanceKm) ? `
+    <div class="cmeta">
+      ${item.rating     ? `<span class="cm">⭐ <strong>${item.rating}</strong></span>` : ''}
+      ${item.deliveryMins ? `<span class="cm">⏱ <strong>${item.deliveryMins} min</strong></span>` : ''}
+      ${item.distanceKm ? `<span class="cm">📍 <strong>${item.distanceKm} km</strong></span>` : ''}
+    </div>` : ''}
+    ${badges.length ? `<div class="cbadges">${badges.map(b => `<span class="badge ${b.c}">${b.t}</span>`).join('')}</div>` : ''}
+    <div class="cbtns">
+      <a class="bapp" href="${item.deepLink}" onclick="openApp(event,'${item.deepLink}','${item.webLink}')">📱 Open Swiggy</a>
+      <a class="bweb" href="${item.webLink}" target="_blank">🌐 Web</a>
+    </div>`;
+  return card;
+}
+
+function mkZomatoCard(best) {
+  const deep = `zomato://search?query=${encodeURIComponent(currentQuery)}`;
+  const web  = `https://www.zomato.com/search?q=${encodeURIComponent(currentQuery)}`;
+  const card = document.createElement('div');
+  card.className = 'card' + (best ? ' best' : '');
+  card.innerHTML = `
+    <div class="ctop">
+      <div class="cico" style="background:#fff0f0">🔴</div>
+      <div class="cleft">
+        <div class="csrc">Zomato</div>
+        <div class="cdish">${currentQuery}</div>
+        <div class="crest" style="color:var(--sub)">Zomato prices need to be entered manually</div>
+      </div>
+      <div class="cprc">
+        ${zomatoPrice !== null
+          ? `<div class="cpval${best ? ' green' : ''}">₹${zomatoPrice}</div><div class="cplbl">entered price</div>`
+          : `<div style="font-size:13px;color:#cbd5e1;margin-top:8px">enter price</div>`}
+      </div>
+    </div>
+    ${best ? `<div class="cbadges"><span class="badge b0">✓ CHEAPEST</span></div>` : ''}
+    <div class="zmeta">Open Zomato below → find <strong>${currentQuery}</strong> → note the price → type it here:</div>
+    <div class="zprow">
+      <span class="rs">₹</span>
+      <input type="number" inputmode="decimal" placeholder="e.g. 199" value="${zomatoPrice ?? ''}"
+             oninput="setZ(this.value)"/>
+    </div>
+    <div class="cbtns">
+      <a class="bapp" href="${deep}" onclick="openApp(event,'${deep}','${web}')">📱 Open Zomato</a>
+      <a class="bweb" href="${web}" target="_blank">🌐 Web</a>
+    </div>`;
+  return card;
+}
+
+function setZ(v) {
+  zomatoPrice = v === '' ? null : parseFloat(v);
+  renderAll();
+}
+
+// ═══════════════════════════════════════════
+// WINNER
+// ═══════════════════════════════════════════
+function renderWinner() {
+  const banner = document.getElementById('winner');
+  const all = [
+    ...swiggyData.map(d => ({ p: d.itemPrice, n: `${d.restaurant} on Swiggy` })),
+    ...(zomatoPrice !== null ? [{ p: zomatoPrice, n: 'Zomato' }] : []),
+  ];
+  if (all.length < 2) { banner.classList.remove('show'); return; }
+  const minP  = Math.min(...all.map(x => x.p));
+  const maxP  = Math.max(...all.map(x => x.p));
+  const best  = all.find(x => x.p === minP);
+  const save  = maxP - minP;
+  document.getElementById('wt').textContent = `🏆 Cheapest: ${best.n} — ₹${minP}`;
+  document.getElementById('ws').textContent = save > 0
+    ? `You save ₹${save} vs the most expensive option!`
+    : `All options are the same price.`;
+  banner.classList.add('show');
+}
+
+// ═══════════════════════════════════════════
+// DEEP LINK
+// ═══════════════════════════════════════════
+function openApp(e, deep, web) {
+  e.preventDefault();
+  window.location.href = deep;
+  setTimeout(() => window.open(web, '_blank'), 1500);
+}
+
+// ═══════════════════════════════════════════
+// HISTORY
+// ═══════════════════════════════════════════
+function saveHist(q) {
+  hist = hist.filter(x => x !== q);
+  hist.unshift(q);
+  hist = hist.slice(0, 8);
+  localStorage.setItem('fc_h', JSON.stringify(hist));
+  renderHist();
+}
+function renderHist() {
+  const sec = document.getElementById('histSec');
+  const row = document.getElementById('histrow');
+  if (!hist.length) { sec.style.display = 'none'; return; }
+  sec.style.display = 'block';
+  row.innerHTML = hist.map(q => `
+    <div class="hc" onclick="loadQ('${q.replace(/'/g,"\\'")}')">
+      🕐 ${q}
+      <span class="hx" onclick="event.stopPropagation();delH('${q.replace(/'/g,"\\'")}')">×</span>
+    </div>`).join('');
+}
+function loadQ(q) { document.getElementById('qi').value = q; go(); }
+function delH(q) {
+  hist = hist.filter(x => x !== q);
+  localStorage.setItem('fc_h', JSON.stringify(hist));
+  renderHist();
+}
+
+init();
+</script>
+</body>
+</html>
