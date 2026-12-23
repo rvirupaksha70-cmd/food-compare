@@ -18,43 +18,77 @@ const HEADERS = {
   'Origin'         : 'https://www.swiggy.com',
 };
 
-function parse(data, query) {
+function parseResults(data, query) {
   const results = [];
   try {
-    const cards   = data?.data?.cards || [];
-    const grouped = cards.find(c => c.groupedCard)?.groupedCard;
+    const cards   = data && data.data && data.data.cards || [];
+    const grouped = cards.find(function(c){ return c.groupedCard; });
     if (!grouped) return results;
-    const dishCards = grouped?.cardGroupMap?.DISH?.cards || [];
-    const q = query.toLowerCase().split(' ')[0];
+    const map = grouped.groupedCard.cardGroupMap;
 
-    for (const card of dishCards) {
-      const cc = card?.card?.card;
-      if (!cc?.dishes || !cc?.restaurant) continue;
+    // ── DISH cards (dish-level search e.g. "biryani") ──
+    const dishCards = (map && map.DISH && map.DISH.cards) || [];
+    dishCards.forEach(function(card) {
+      const cc = card && card.card && card.card.card;
+      if (!cc || !cc.dishes || !cc.restaurant) return;
       const rest = cc.restaurant.info;
-
-      for (const dish of cc.dishes) {
+      cc.dishes.forEach(function(dish) {
         const info = dish.info;
-        if (!info?.price || info.inStock === 0) continue;
-        if (!info.name.toLowerCase().includes(q)) continue;
+        if (!info || !info.price || info.inStock === 0) return;
+        results.push(makeResult(info.name, info.price, rest, info));
+      });
+    });
 
-        results.push({
-          dishName    : info.name,
-          itemPrice   : Math.round(info.price / 100),
-          restaurant  : rest.name         || '',
-          area        : rest.areaName     || rest.locality || '',
-          rating      : rest.avgRatingString || rest.avgRating || null,
-          deliveryMins: rest.sla?.deliveryTime    || null,
-          distanceKm  : rest.sla?.lastMileTravel  || null,
-          offerText   : rest.aggregatedDiscountInfoV3?.header || '',
-          isBestseller: !!(info.ribbon?.text?.toLowerCase().includes('bestseller')),
-          deepLink    : `swiggy://menu?restaurantId=${rest.id}`,
-          webLink     : `https://www.swiggy.com/city/${rest.slugs?.city||'hyderabad'}/${rest.slugs?.restaurant||''}/ITAT`,
-        });
-      }
-    }
-    results.sort((a, b) => a.itemPrice - b.itemPrice);
-  } catch (e) { console.error(e.message); }
+    // ── RESTAURANT cards (restaurant-name search e.g. "paradise biryani") ──
+    const restCards = (map && map.RESTAURANT && map.RESTAURANT.cards) || [];
+    restCards.forEach(function(card) {
+      const cc = card && card.card && card.card.card;
+      if (!cc || !cc.info) return;
+      const rest = cc.info;
+      // For restaurant results we don't have individual dish prices,
+      // so show the restaurant itself with costForTwo as reference
+      results.push({
+        dishName    : rest.name,
+        itemPrice   : null,                        // no dish price — user taps to open
+        restaurant  : rest.name,
+        area        : rest.areaName || rest.locality || '',
+        rating      : rest.avgRatingString || rest.avgRating || null,
+        deliveryMins: rest.sla && rest.sla.deliveryTime || null,
+        distanceKm  : rest.sla && rest.sla.lastMileTravel || null,
+        cuisines    : (rest.cuisines || []).slice(0,3).join(', '),
+        costForTwo  : rest.costForTwo ? Math.round(rest.costForTwo / 100) : null,
+        isRestaurant: true,
+        isBestseller: false,
+        deepLink    : 'swiggy://menu?restaurantId=' + rest.id,
+        webLink     : 'https://www.swiggy.com/city/' + (rest.slugs && rest.slugs.city || 'hyderabad') + '/' + (rest.slugs && rest.slugs.restaurant || '') + '/ITAT',
+      });
+    });
+
+    results.sort(function(a, b) {
+      // nulls (restaurant cards) go last
+      if (a.itemPrice === null) return 1;
+      if (b.itemPrice === null) return -1;
+      return a.itemPrice - b.itemPrice;
+    });
+  } catch (e) { console.error('parse error:', e.message); }
   return results;
+}
+
+function makeResult(dishName, pricePaise, rest, info) {
+  return {
+    dishName    : dishName,
+    itemPrice   : Math.round(pricePaise / 100),
+    restaurant  : rest.name || '',
+    area        : rest.areaName || rest.locality || '',
+    rating      : rest.avgRatingString || rest.avgRating || null,
+    deliveryMins: rest.sla && rest.sla.deliveryTime || null,
+    distanceKm  : rest.sla && rest.sla.lastMileTravel || null,
+    cuisines    : '',
+    isRestaurant: false,
+    isBestseller: !!(info.ribbon && info.ribbon.text && info.ribbon.text.toLowerCase().includes('bestseller')),
+    deepLink    : 'swiggy://menu?restaurantId=' + rest.id,
+    webLink     : 'https://www.swiggy.com/city/' + (rest.slugs && rest.slugs.city || 'hyderabad') + '/' + (rest.slugs && rest.slugs.restaurant || '') + '/ITAT',
+  };
 }
 
 app.get('/search', async (req, res) => {
@@ -63,16 +97,18 @@ app.get('/search', async (req, res) => {
     return res.status(400).json({ error: 'query, lat, lng required' });
 
   try {
-    const url = `https://www.swiggy.com/dapi/restaurants/search/v3?lat=${lat}&lng=${lng}&str=${encodeURIComponent(query)}&trackingId=undefined&submitAction=ENTER&queryUniqueId=${Date.now()}`;
+    const url = 'https://www.swiggy.com/dapi/restaurants/search/v3?lat=' + lat + '&lng=' + lng +
+                '&str=' + encodeURIComponent(query) +
+                '&trackingId=undefined&submitAction=ENTER&queryUniqueId=' + Date.now();
     const r   = await fetch(url, { headers: HEADERS });
-    if (!r.ok) throw new Error(`Swiggy ${r.status}`);
+    if (!r.ok) throw new Error('Swiggy ' + r.status);
     const data = await r.json();
-    res.json({ results: parse(data, query) });
+    res.json({ results: parseResults(data, query) });
   } catch (e) {
     console.error(e.message);
     res.status(500).json({ error: e.message });
   }
 });
 
-app.get('/health', (_, res) => res.json({ ok: true }));
-app.listen(PORT, () => console.log(`Running on ${PORT}`));
+app.get('/health', function(req, res) { res.json({ ok: true }); });
+app.listen(PORT, function() { console.log('Running on ' + PORT); });
