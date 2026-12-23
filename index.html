@@ -220,7 +220,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;backg
 // ═══════════════════════════════════════════
 // CONFIG — stored in localStorage
 // ═══════════════════════════════════════════
-let API = localStorage.getItem('fc_api') || '';
+let API = localStorage.getItem('fc_api') || 'https://food-compare-api-95u9.onrender.com';
 
 function saveApi() {
   const v = document.getElementById('apiInput').value.trim().replace(/\/$/, '');
@@ -246,12 +246,8 @@ let hist         = JSON.parse(localStorage.getItem('fc_h') || '[]');
 // ═══════════════════════════════════════════
 function init() {
   renderHist();
-  if (!API) {
-    document.getElementById('setupBanner').style.display = 'block';
-    if (localStorage.getItem('fc_api_set')) {
-      document.getElementById('apiInput').value = '';
-    }
-  }
+  // API is pre-configured — hide setup banner
+  document.getElementById('setupBanner').style.display = 'none';
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
   if (isIOS && !window.navigator.standalone && !localStorage.getItem('fc_a2hs')) {
     document.getElementById('a2hs').classList.add('show');
