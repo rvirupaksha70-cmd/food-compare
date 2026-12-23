@@ -187,11 +187,22 @@ body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;backg
     <button class="goBtn" id="goBtn" onclick="go()">Search</button>
   </div>
   <div class="locrow">
-    <div class="locbtn" id="locbtn" onclick="getLoc()">
+    <div class="locbtn" id="locbtn" onclick="toggleLocMenu()">
       <div class="dot off" id="dot"></div>
       <span id="loctxt">Tap to use your location</span>
+      <span style="font-size:10px">▼</span>
     </div>
     <span class="locerr" id="locerr"></span>
+  </div>
+  <!-- Location picker -->
+  <div id="locMenu" style="display:none;margin-top:8px;background:var(--card);border:1.5px solid var(--border);border-radius:12px;padding:12px;box-shadow:var(--sh)">
+    <div style="font-size:11px;font-weight:700;color:var(--sub);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">Prices should be for which location?</div>
+    <div id="locList"></div>
+    <div style="display:flex;gap:7px;margin-top:8px">
+      <input id="locNameInput" type="text" placeholder="Name (e.g. Home)"
+        style="flex:1;padding:9px 11px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;outline:none"/>
+      <button onclick="saveCurrentLoc()" style="padding:9px 12px;background:var(--or);color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap">+ Save current</button>
+    </div>
   </div>
   <!-- PC Server URL (optional — for real cart totals) -->
   <div style="margin-top:8px;display:flex;gap:7px;align-items:center">
@@ -301,6 +312,9 @@ function init() {
 }
 
 // ── LOCATION ──
+var savedLocs = JSON.parse(localStorage.getItem('fc_locs') || '[]'); // [{name,lat,lng}]
+var activeLocName = ''; // '' = live GPS
+
 function getLoc() {
   var dot = document.getElementById('dot'), txt = document.getElementById('loctxt'), err = document.getElementById('locerr');
   err.textContent = ''; txt.textContent = 'Getting location…'; dot.className = 'dot';
@@ -315,6 +329,64 @@ function getLoc() {
       }).catch(function(){});
   }, function(){ dot.className='dot off'; txt.textContent='Location denied — tap to retry'; },
   { enableHighAccuracy:true, timeout:10000 });
+}
+
+function toggleLocMenu() {
+  var m = document.getElementById('locMenu');
+  var open = m.style.display === 'block';
+  if (open) { m.style.display = 'none'; if (!lat) getLoc(); return; }
+  m.style.display = 'block';
+  if (!lat) getLoc();
+  renderLocList();
+}
+
+function renderLocList() {
+  var list = document.getElementById('locList');
+  var html = '';
+  // Live phone GPS option
+  html += '<div onclick="pickLoc(null)" style="padding:10px;border:1.5px solid '+(activeLocName===''?'var(--or)':'var(--border)')+';border-radius:9px;margin-bottom:7px;cursor:pointer;display:flex;align-items:center;gap:8px">'
+        + '<span>📱</span><div style="flex:1"><div style="font-size:13px;font-weight:700">Use my phone location</div><div style="font-size:11px;color:var(--sub)">GPS — wherever you are right now</div></div>'
+        + (activeLocName===''?'<span style="color:var(--or);font-weight:800">✓</span>':'') + '</div>';
+  savedLocs.forEach(function(L, i) {
+    html += '<div onclick="pickLoc('+i+')" style="padding:10px;border:1.5px solid '+(activeLocName===L.name?'var(--or)':'var(--border)')+';border-radius:9px;margin-bottom:7px;cursor:pointer;display:flex;align-items:center;gap:8px">'
+          + '<span>📌</span><div style="flex:1"><div style="font-size:13px;font-weight:700">'+L.name+'</div><div style="font-size:11px;color:var(--sub)">'+L.area+'</div></div>'
+          + (activeLocName===L.name?'<span style="color:var(--or);font-weight:800">✓</span>':'')
+          + '<span onclick="event.stopPropagation();delLoc('+i+')" style="color:#94a3b8;font-size:17px;padding:0 4px">×</span></div>';
+  });
+  list.innerHTML = html;
+}
+
+function pickLoc(i) {
+  if (i === null) {
+    activeLocName = '';
+    document.getElementById('loctxt').textContent = '📍 Located';
+    getLoc();
+  } else {
+    var L = savedLocs[i];
+    lat = L.lat; lng = L.lng; activeLocName = L.name;
+    document.getElementById('dot').className = 'dot on';
+    document.getElementById('loctxt').textContent = '📌 ' + L.name + ' (' + L.area + ')';
+  }
+  document.getElementById('locMenu').style.display = 'none';
+  renderLocList();
+}
+
+function saveCurrentLoc() {
+  var name = document.getElementById('locNameInput').value.trim();
+  if (!name) { alert('Type a name first, e.g. Home or Office'); return; }
+  if (!lat || !lng) { alert('Location not available yet'); return; }
+  var area = document.getElementById('loctxt').textContent.replace(/^📍 |^📌 /,'') || 'Saved location';
+  savedLocs.push({ name: name, lat: lat, lng: lng, area: area });
+  localStorage.setItem('fc_locs', JSON.stringify(savedLocs));
+  document.getElementById('locNameInput').value = '';
+  renderLocList();
+}
+
+function delLoc(i) {
+  if (activeLocName === savedLocs[i].name) { activeLocName=''; getLoc(); }
+  savedLocs.splice(i,1);
+  localStorage.setItem('fc_locs', JSON.stringify(savedLocs));
+  renderLocList();
 }
 
 // ── SUGGESTIONS ──
