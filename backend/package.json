@@ -1,0 +1,18 @@
+{
+  "name": "foodcompare-api",
+  "version": "1.0.0",
+  "description": "Proxy API for FoodCompare - fetches Swiggy dish prices",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node src/index.js"
+  },
+  "dependencies": {
+    "express": "4.18.2",
+    "cors": "2.8.5",
+    "node-fetch": "2.7.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
