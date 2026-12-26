@@ -58,54 +58,44 @@ async function launchBrowser() {
     context = await browser.newContext(contextOptions);
   }
 
-  // Test if session is still valid
+  // Open Swiggy once and leave the window open for the user to log in
   const page = await context.newPage();
   await page.goto('https://www.swiggy.com/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.waitForTimeout(3000);
 
-  // Check if logged in
-  const isLoggedIn = await page.evaluate(function() {
-    return document.cookie.includes('_session_tid') ||
-           document.cookie.includes('userInfo') ||
-           !!document.querySelector('[data-testid="account-icon"]') ||
-           !!document.querySelector('.user-name');
-  });
+  // Check if logged in via cookies (don't touch the page itself)
+  const hasSession = async () => {
+    const cookies = await context.cookies('https://www.swiggy.com');
+    return cookies.some(c => c.name === '_session_tid' || c.name === 'sessionid' || c.name === 'sid');
+  };
 
-  if (!isLoggedIn) {
-    console.log('\n[FoodCompare] ⚡ NOT LOGGED IN — Opening Swiggy login page...');
-    console.log('[FoodCompare] Please log in with your phone number in the browser window.');
-    console.log('[FoodCompare] The server will continue automatically after you log in.\n');
-    loginMode = true;
-    await page.goto('https://www.swiggy.com/', { waitUntil: 'networkidle', timeout: 30000 });
-    // Wait for user to log in (up to 5 minutes)
-    await waitForLogin(page);
+  if (await hasSession()) {
+    console.log('[FoodCompare] ✅ Swiggy session already active!');
   } else {
-    console.log('[FoodCompare] ✅ Swiggy session active!');
+    console.log('\n[FoodCompare] ⚡ Swiggy window is open — please LOG IN with your phone number.');
+    console.log('[FoodCompare] Type your number, enter OTP. This window stays open — take your time.');
+    console.log('[FoodCompare] Waiting up to 10 minutes for login...\n');
+    loginMode = true;
+    const deadline = Date.now() + 10 * 60 * 1000;
+    while (Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 3000));
+      try {
+        if (await hasSession()) {
+          await context.storageState({ path: SESSION_FILE });
+          console.log('[FoodCompare] ✅ Login detected! Session saved to swiggy-session.json');
+          loginMode = false;
+          break;
+        }
+      } catch (e) { /* page may be navigating — keep waiting */ }
+    }
+    if (loginMode) console.log('[FoodCompare] ⚠️ No login detected yet — server continues anyway.');
   }
 
-  await page.close();
+  // Keep the Swiggy window open so user can still log in later if needed
   isReady = true;
   loginMode = false;
-  console.log('[FoodCompare] ✅ Ready to fetch cart totals!\n');
-}
-
-async function waitForLogin(page) {
-  const deadline = Date.now() + 5 * 60 * 1000; // 5 minutes
-  while (Date.now() < deadline) {
-    await page.waitForTimeout(2000);
-    const loggedIn = await page.evaluate(function() {
-      return document.cookie.includes('_session_tid') ||
-             document.cookie.includes('userInfo') ||
-             !!document.querySelector('[class*="UserName"]') ||
-             !!document.querySelector('[data-testid="user-icon-login"]') === false;
-    });
-    if (loggedIn) {
-      console.log('[FoodCompare] ✅ Login detected! Saving session...');
-      await context.storageState({ path: SESSION_FILE });
-      console.log('[FoodCompare] Session saved to swiggy-session.json');
-      return;
-    }
-  }
-  console.log('[FoodCompare] ⚠️ Login timeout — please restart and try again.');
+  console.log('[FoodCompare] ✅ Ready to fetch cart totals!');
+  console.log('[FoodCompare] TIP: keep this Chrome window open while using the app.\n');
 }
 
 // ── SEARCH + CART TOTAL ─────────────────────────────────────────────────────
