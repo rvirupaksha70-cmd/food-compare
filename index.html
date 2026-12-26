@@ -211,6 +211,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;backg
            oninput="setPcApi(this.value)"/>
     <span id="pcApiStatus" style="font-size:11px;color:var(--sub);white-space:nowrap"></span>
   </div>
+  <button id="offersBtn" onclick="fetchOffers()" style="display:none;margin-top:8px;width:100%;padding:11px;background:#fff7ed;border:1.5px solid #fed7aa;border-radius:10px;font-size:13px;font-weight:700;color:#c2410c;cursor:pointer">🏷 View all offers near you (Swiggy + Zomato)</button>
 </div>
 
 <!-- FILTER BAR -->
@@ -279,6 +280,7 @@ function setPcApi(url) {
     pcZomatoReady = !!d.zomatoReady;
     el.textContent = d.ready ? (pcZomatoReady ? '✅ PC connected (Swiggy+Zomato)' : '✅ PC connected (Swiggy)') : '⏳ PC server starting…';
     el.style.color = d.ready ? 'var(--green)' : '#f59e0b';
+    document.getElementById('offersBtn').style.display = d.ready ? 'block' : 'none';
   }).catch(function(){ pcZomatoReady=false; el.textContent = '❌ Not reachable'; el.style.color='var(--red)'; });
 }
 
@@ -667,6 +669,52 @@ function mkZomatoAutoCard(z, idx, isBest) {
       '<a class="bweb" href="'+z.link+'" target="_blank">Open</a>'+
     '</div>';
   return card;
+}
+
+// ── OFFERS SECTION ──
+var offersOpen = false;
+function fetchOffers() {
+  if (!PC_API || !lat || !lng) return;
+  var btn = document.getElementById('offersBtn');
+  btn.textContent = '⏳ Fetching offers…'; btn.disabled = true;
+  fetch(PC_API + '/offers?lat=' + lat + '&lng=' + lng)
+    .then(function(r){return r.json();})
+    .then(function(d) {
+      offersOpen = true;
+      renderOffers(d);
+      btn.textContent = '🏷 View all offers near you (Swiggy + Zomato)'; btn.disabled=false;
+    }).catch(function(){ btn.textContent='🏷 Offers — retry'; btn.disabled=false; });
+}
+
+function renderOffers(d) {
+  var c = document.getElementById('res');
+  // Remove old offers block
+  var old = document.getElementById('offersBlock'); if (old) old.remove();
+  var block = document.createElement('div');
+  block.id = 'offersBlock';
+  block.style.cssText = 'margin:0 14px 14px;background:var(--card);border:1.5px solid var(--border);border-radius:14px;padding:13px;box-shadow:var(--sh)';
+  var html = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">'
+           + '<div style="font-size:14px;font-weight:800">🏷 Offers near you</div>'
+           + '<span onclick="document.getElementById(\'offersBlock\').remove()" style="font-size:18px;color:#94a3b8;cursor:pointer">×</span></div>';
+  function list(title, icon, arr, color) {
+    if (!arr || !arr.length) return '';
+    var h = '<div style="font-size:11px;font-weight:700;color:var(--sub);text-transform:uppercase;margin:10px 0 6px">' + icon + ' ' + title + '</div>';
+    arr.forEach(function(o) {
+      h += '<div style="padding:9px 11px;border:1px solid var(--border);border-radius:9px;margin-bottom:6px;font-size:12px;line-height:1.5">'
+         + (o.code ? '<span style="background:'+color+';color:#fff;font-size:10px;font-weight:800;padding:2px 7px;border-radius:10px;margin-right:6px">'+o.code+'</span>' : '')
+         + o.title
+         + (o.link ? ' <a href="'+o.link+'" target="_blank" style="color:var(--or);font-weight:700;text-decoration:none">Open →</a>' : '')
+         + '</div>';
+    });
+    return h;
+  }
+  html += list('Swiggy', '🟠', d.swiggy, '#f97316');
+  html += list('Zomato', '🔴', d.zomato, '#e23744');
+  if (!(d.swiggy||[]).length && !(d.zomato||[]).length)
+    html += '<div style="font-size:12px;color:var(--sub)">No offers found — Swiggy/Zomato may need you to be logged in on the PC browser.</div>';
+  block.innerHTML = html;
+  c.prepend(block);
+  block.scrollIntoView({behavior:'smooth'});
 }
 
 function fetchZomatoReal(idx, btn) {
