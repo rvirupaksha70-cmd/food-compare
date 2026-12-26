@@ -286,7 +286,7 @@ function fetchRealCartPrice(idx, btn) {
   }
   var item = swiggyData[idx];
   btn.textContent = '⏳ Fetching…'; btn.disabled = true;
-  fetch(PC_API + '/cart-total?dish=' + encodeURIComponent(item.dishName) + '&restaurant=' + encodeURIComponent(item.restaurant) + '&lat=' + lat + '&lng=' + lng)
+  fetch(PC_API + '/cart-total?dish=' + encodeURIComponent(item.dishName) + '&restaurant=' + encodeURIComponent(item.restaurant) + '&lat=' + lat + '&lng=' + lng + '&link=' + encodeURIComponent(item.appLink || ''))
     .then(function(r){return r.json();})
     .then(function(d) {
       if (d.error) { alert(d.error); btn.textContent = '💰 Real Price'; btn.disabled=false; return; }
