@@ -100,7 +100,7 @@ async function launchBrowser() {
 
 // ── SEARCH + CART TOTAL ─────────────────────────────────────────────────────
 // Returns: { dishName, restaurant, itemPrice, deliveryFee, bestCoupon, couponDiscount, totalPayable, rating, deliveryMins }
-async function getCartTotal(dishName, restaurantName, lat, lng) {
+async function getCartTotal(dishName, restaurantName, lat, lng, link) {
   if (!isReady) throw new Error('Server not ready yet — please wait and retry in a few seconds');
 
   const page = await context.newPage();
@@ -108,22 +108,23 @@ async function getCartTotal(dishName, restaurantName, lat, lng) {
     // Set location
     await context.setGeolocation({ latitude: parseFloat(lat), longitude: parseFloat(lng) });
 
-    // Go to restaurant page via search
-    const searchUrl = 'https://www.swiggy.com/search?query=' + encodeURIComponent(dishName);
-    await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.waitForTimeout(2000);
+    if (link) {
+      // Go DIRECTLY to the restaurant menu page — most reliable path
+      await page.goto(link, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    } else {
+      // Fallback: use Swiggy search (may not find it)
+      const searchUrl = 'https://www.swiggy.com/search?query=' + encodeURIComponent(restaurantName || dishName);
+      await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForTimeout(2000);
+      const restCard = await findRestaurantCard(page, restaurantName || dishName);
+      if (!restCard) throw new Error('Restaurant not found: ' + (restaurantName || dishName));
+      await restCard.click();
+    }
+    await page.waitForTimeout(4000); // let menu render
 
-    // Find the right restaurant card
-    const restCard = await findRestaurantCard(page, restaurantName);
-    if (!restCard) throw new Error('Restaurant not found: ' + restaurantName);
-
-    // Click on restaurant
-    await restCard.click();
-    await page.waitForTimeout(3000);
-
-    // Find and click the dish
+    // Find and add the dish
     const dishAdded = await findAndAddDish(page, dishName);
-    if (!dishAdded) throw new Error('Dish not found: ' + dishName);
+    if (!dishAdded) throw new Error('Dish not found in menu: ' + dishName);
 
     await page.waitForTimeout(1500);
 
@@ -175,67 +176,77 @@ async function findRestaurantCard(page, restaurantName) {
 }
 
 async function findAndAddDish(page, dishName) {
-  // Search for dish on menu page
-  const dishQ = dishName.split(' ').slice(0, 2).join(' ');
-  // Try search within restaurant
-  const searchBtn = await page.$('[placeholder*="Search"]');
-  if (searchBtn) {
-    await searchBtn.fill(dishQ);
-    await page.waitForTimeout(1000);
-  }
+  const needle = dishName.toLowerCase();
+  const words  = needle.split(' ').filter(function(w){ return w.length > 2; });
 
-  // Find dish items
-  const items = await page.$$('[class*="menuItem"], [data-testid="menu-item"], [class*="MenuItem"]');
-  for (const item of items) {
-    const text = await item.evaluate(function(el) { return el.textContent.toLowerCase(); });
-    const qLower = dishName.toLowerCase().split(' ')[0];
-    if (text.includes(qLower)) {
-      // Find add button within this item
-      const addBtn = await item.$('[class*="add"], button');
-      if (addBtn) {
-        await addBtn.click();
-        await page.waitForTimeout(500);
-        // Handle customization popup if appears
-        const customOk = await page.$('[class*="DishCustomization"] button, [class*="confirm"], [data-testid="confirm"]');
-        if (customOk) await customOk.click();
-        return true;
+  // Scroll through the page clicking any visible ADD button for our dish
+  for (let scroll = 0; scroll < 30; scroll++) {
+    const clicked = await page.evaluate(function(needle, words) {
+      const norm = function(t){ return (t||'').toLowerCase().replace(/\s+/g,' ').trim(); };
+      // Walk all elements; find smallest element that contains dish name + an ADD button
+      const all = Array.from(document.querySelectorAll('div,li,section'));
+      for (const el of all) {
+        const txt = norm(el.textContent);
+        if (!txt.includes(needle) && !words.every(function(w){ return txt.includes(w); })) continue;
+        // find a button-ish ADD inside
+        const btns = el.querySelectorAll('button, [role="button"], div');
+        for (const b of btns) {
+          const bt = norm(b.textContent);
+          if (bt === 'add' || bt === 'add +' || bt === 'add+') {
+            const r = b.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) { b.click(); return true; }
+          }
+        }
       }
+      return false;
+    }, needle, words);
+    if (clicked) {
+      await page.waitForTimeout(800);
+      // Customisation popup? click first variant + confirm
+      await page.evaluate(function() {
+        const radios = document.querySelectorAll('[class*="custom"] input[type="radio"], [class*="variant"] input[type="radio"]');
+        if (radios[0]) radios[0].click();
+        const confBtns = Array.from(document.querySelectorAll('button, [role="button"]'));
+        const conf = confBtns.find(b => /add item|continue|confirm|add to cart/i.test(b.textContent||''));
+        if (conf) conf.click();
+      });
+      return true;
     }
+    // Not found yet — scroll down to load more menu items
+    await page.evaluate(function(){ window.scrollBy(0, 800); });
+    await page.waitForTimeout(600);
   }
   return false;
 }
 
 async function openCart(page) {
-  // Look for cart button / floating cart
-  const cartBtn = await page.$('[data-testid="cart-icon"], [class*="CartIcon"], [class*="cartFloat"], [href="/cart"]');
-  if (cartBtn) await cartBtn.click();
-  else await page.goto('https://www.swiggy.com/cart', { waitUntil: 'domcontentloaded', timeout: 20000 });
+  // Go straight to checkout — most reliable
+  await page.goto('https://www.swiggy.com/checkout', { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.waitForTimeout(2500);
 }
 
 async function getCartDetails(page) {
   return await page.evaluate(function() {
-    var getText = function(sel) {
-      var el = document.querySelector(sel);
-      return el ? el.textContent.replace(/[^0-9.]/g, '') : '';
-    };
-    var parseNum = function(s) { return parseFloat(s) || 0; };
-
-    // Various Swiggy cart selectors
-    var total       = parseNum(getText('[class*="TotalRow"] [class*="price"], [class*="totalAmount"], [class*="total-amount"]'));
-    var itemTotal   = parseNum(getText('[class*="ItemTotal"], [class*="item-total"]'));
-    var deliveryFee = parseNum(getText('[class*="DeliveryFee"], [class*="delivery-fee"]'));
-    var platformFee = parseNum(getText('[class*="PlatformFee"], [class*="platform-fee"]'));
-    var taxes       = parseNum(getText('[class*="Tax"], [class*="gst"]'));
-
-    // Fallback: scan all price-like elements
-    if (!total) {
-      var allPrices = Array.from(document.querySelectorAll('[class*="price"], [class*="Price"], [class*="amount"], [class*="Amount"]'))
-        .map(function(el) { return parseFloat(el.textContent.replace(/[^0-9.]/g, '')) || 0; })
-        .filter(function(n) { return n > 0; });
-      total = allPrices.length ? Math.max.apply(null, allPrices) : 0;
+    function pick(labelRe) {
+      // Find any element whose text matches label, then read a ₹ number nearby
+      const els = Array.from(document.querySelectorAll('div,span,td,li'));
+      for (const el of els) {
+        const t = (el.textContent||'').trim();
+        if (t.length > 80) continue;
+        if (!labelRe.test(t)) continue;
+        // number within same element or its parent
+        const scope = (el.parentElement && el.parentElement.textContent) || t;
+        const m = scope.match(/₹\s*([\d,]+(?:\.\d+)?)/);
+        if (m) return parseFloat(m[1].replace(/,/g,''));
+      }
+      return 0;
     }
-
-    return { total: total, itemTotal: itemTotal, deliveryFee: deliveryFee, platformFee: platformFee, taxes: taxes };
+    const itemTotal   = pick(/item\s*total/i);
+    const deliveryFee = pick(/delivery\s*(fee|charge)/i);
+    const platformFee = pick(/platform\s*fee/i);
+    const taxes       = pick(/(gst|taxes|charges)/i) || pick(/gst/i);
+    const total       = pick(/to\s*pay/i) || pick(/grand\s*total/i) || pick(/bill\s*total/i) || pick(/total/i);
+    return { total, itemTotal, deliveryFee, platformFee, taxes };
   });
 }
 
@@ -344,14 +355,14 @@ function startTunnel(port) {
 }
 
 app.get('/cart-total', async function(req, res) {
-  const { dish, restaurant, lat, lng } = req.query;
-  if (!dish || !restaurant || !lat || !lng)
-    return res.status(400).json({ error: 'dish, restaurant, lat, lng required' });
+  const { dish, restaurant, lat, lng, link } = req.query;
+  if (!dish || !lat || !lng)
+    return res.status(400).json({ error: 'dish, lat, lng required' });
   if (!isReady)
     return res.status(503).json({ error: loginMode ? 'Waiting for Swiggy login — please log in in the browser window on your PC' : 'Server starting — retry in a few seconds' });
 
   try {
-    const result = await getCartTotal(dish, restaurant, lat, lng);
+    const result = await getCartTotal(dish, restaurant, lat, lng, link);
     res.json(result);
   } catch (e) {
     res.status(500).json({ error: e.message });
