@@ -10,7 +10,7 @@
 const express    = require('express');
 const cors       = require('cors');
 const { chromium } = require('playwright');
-const lt         = require('localtunnel');
+const { spawn }  = require('child_process');
 const path       = require('path');
 const fs         = require('fs');
 
@@ -308,6 +308,41 @@ app.get('/health', function(req, res) {
   res.json({ ok: true, ready: isReady, loginMode: loginMode });
 });
 
+// ── Cloudflare quick tunnel (trycloudflare.com — free, no password page) ─────
+function startTunnel(port) {
+  console.log('[FoodCompare] Starting Cloudflare tunnel (no password needed)...');
+  // cloudflared binary via npx
+  const proc = spawn('npx', ['-y', 'cloudflared', 'tunnel', '--url', 'http://localhost:' + port], {
+    shell: true,
+  });
+  let urlFound = false;
+  const onData = (buf) => {
+    const text = buf.toString();
+    // cloudflared prints the public URL like https://something.trycloudflare.com
+    const m = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
+    if (m && !urlFound) {
+      urlFound = true;
+      const publicUrl = m[0];
+      console.log('\n╔══════════════════════════════════════════╗');
+      console.log('║  ✅ iPhone can now reach this PC!         ║');
+      console.log('║  Public URL: ' + publicUrl.padEnd(28) + '  ║');
+      console.log('╚══════════════════════════════════════════╝\n');
+      console.log('>> Paste this URL in the app PC server box <<');
+      console.log('URL: ' + publicUrl + '\n');
+      fs.writeFileSync(path.join(__dirname, '..', 'my-pc-url.txt'), publicUrl);
+      console.log('(Also saved to pc-server/my-pc-url.txt)\n');
+    }
+  };
+  proc.stdout.on('data', onData);
+  proc.stderr.on('data', onData); // cloudflared logs to stderr
+  proc.on('exit', (code) => {
+    if (!urlFound) {
+      console.log('[FoodCompare] ⚠️ Tunnel failed to start (exit ' + code + ').');
+      console.log('[FoodCompare] Alternative: run "npx -y cloudflared tunnel --url http://localhost:' + port + '" manually and paste the https://*.trycloudflare.com URL in the app.');
+    }
+  });
+}
+
 app.get('/cart-total', async function(req, res) {
   const { dish, restaurant, lat, lng } = req.query;
   if (!dish || !restaurant || !lat || !lng)
@@ -330,27 +365,8 @@ app.listen(PORT, async function() {
   console.log('╚══════════════════════════════════════════╝\n');
   console.log('Local address: http://localhost:' + PORT);
 
-  // Start ngrok tunnel so your iPhone can reach this PC
-  try {
-    console.log('[FoodCompare] Creating public tunnel for iPhone access...');
-    const tunnel = await lt({ port: PORT, subdomain: 'foodcompare-' + Math.random().toString(36).slice(2,7) });
-    const publicUrl = tunnel.url;
-    console.log('\n╔══════════════════════════════════════════╗');
-    console.log('║  ✅ iPhone can now reach this PC!         ║');
-    console.log('║  Public URL: ' + publicUrl.padEnd(28) + '  ║');
-    console.log('╚══════════════════════════════════════════╝\n');
-    console.log('>> Copy this URL into your FoodCompare app settings <<');
-    console.log('URL: ' + publicUrl + '\n');
-
-    // Save URL to a file so it's easy to copy
-    fs.writeFileSync(path.join(__dirname, '..', 'my-pc-url.txt'), publicUrl);
-    console.log('(Also saved to pc-server/my-pc-url.txt)\n');
-
-    tunnel.on('close', function() { console.log('[FoodCompare] Tunnel closed.'); });
-  } catch (e) {
-    console.log('[FoodCompare] ⚠️ Could not create public tunnel: ' + e.message);
-    console.log('[FoodCompare] You can still use it on your home WiFi at: http://<your-PC-IP>:' + PORT);
-  }
+  // Start a Cloudflare quick-tunnel (free, no account, no password page)
+  startTunnel(PORT);
 
   // Launch browser and log in
   try {
