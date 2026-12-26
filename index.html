@@ -294,6 +294,7 @@ function fetchRealCartPrice(idx, btn) {
     .then(function(r){return r.json();})
     .then(function(d) {
       if (d.error) { alert(d.error); btn.textContent = '💰 Real Price'; btn.disabled=false; return; }
+      if (!d.totalPayable) { alert('PC could not read the cart total — check the Chrome window on your PC (it may have hit a CAPTCHA or login page).'); btn.textContent='💰 Real Price'; btn.disabled=false; return; }
       // Store as real offer result
       if (!offerState[idx]) offerState[idx]={};
       offerState[idx].deliveryFee   = d.deliveryFee || 0;
@@ -696,6 +697,9 @@ function mkSwiggyCard(item, idx, isBest, calc) {
   var priceHtml='';
   if (item.itemPrice===null) {
     priceHtml='<div style="font-size:11px;color:var(--sub);margin-top:6px;text-align:right">Tap to see menu</div>';
+  } else if (s.realTotal) {
+    // Real cart total from PC — always show it (even if higher than item price)
+    priceHtml='<div class="cpval-strike">₹'+item.itemPrice+'</div><div class="cpval final'+(isBest?' green':'')+'">₹'+s.realTotal+'</div><div class="cplbl">real cart price</div>';
   } else if (calc&&calc.discount>0) {
     priceHtml='<div class="cpval-strike">₹'+item.itemPrice+'</div><div class="cpval final'+(isBest?' green':'')+'">₹'+calc.final+'</div><div class="cplbl">after offer</div>';
   } else {
