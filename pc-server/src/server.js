@@ -583,6 +583,45 @@ app.get('/cart-total', async function(req, res) {
 });
 
 // ── ZOMATO endpoints ─────────────────────────────────────────────────────────
+// ── BATCH CART TOTALS: real payable for many items in one call ──────────────
+// GET /cart-totals?lat=..&lng=..&items=[{dish,restaurant,link}]
+app.get('/cart-totals', async function(req, res) {
+  const { lat, lng } = req.query;
+  let items = [];
+  try { items = JSON.parse(req.query.items || '[]'); } catch(e) {}
+  if (!lat || !lng || !items.length)
+    return res.status(400).json({ error: 'lat, lng, items required' });
+  if (!isReady) return res.status(503).json({ error: 'Server not ready' });
+  if (items.length > 10) items = items.slice(0, 10); // cap for speed
+
+  await context.setGeolocation({ latitude: parseFloat(lat), longitude: parseFloat(lng) });
+  const results = [];
+  const page = await context.newPage();
+  try {
+    for (const it of items) {
+      const entry = { dish: it.dish, restaurant: it.restaurant, link: it.link, totalPayable: null, error: null };
+      try {
+        if (!it.link) throw new Error('no link');
+        await page.goto(it.link, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await page.waitForTimeout(3500);
+        const added = await findAndAddDish(page, it.dish);
+        if (!added) throw new Error('dish not found in menu');
+        await page.waitForTimeout(1200);
+        await page.goto('https://www.swiggy.com/checkout', { waitUntil: 'domcontentloaded', timeout: 25000 });
+        await page.waitForTimeout(2500);
+        const details = await getCartDetails(page);
+        entry.totalPayable   = details.total || null;
+        entry.deliveryFee    = details.deliveryFee || 0;
+        entry.platformFee    = details.platformFee || 0;
+        entry.taxes          = details.taxes || 0;
+        if (!entry.totalPayable) entry.error = 'could not read checkout total';
+      } catch (e) { entry.error = e.message; }
+      results.push(entry);
+    }
+  } finally { await page.close(); }
+  res.json({ results });
+});
+
 app.get('/zomato-search', async function(req, res) {
   const { dish, lat, lng } = req.query;
   if (!dish || !lat || !lng) return res.status(400).json({ error: 'dish, lat, lng required' });
