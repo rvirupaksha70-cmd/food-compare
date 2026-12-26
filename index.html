@@ -675,9 +675,28 @@ function mkSwiggyCard(item, idx, isBest, calc) {
     (badges?'<div class="cbadges">'+badges+'</div>':'')+
     offerHtml+
     '<div class="cbtns">'+
-      '<a class="bapp" href="'+item.appLink+'" target="_blank">📱 Open in Swiggy</a>'+
-    '</div>';
+      '<a class="bapp" href="'+item.appLink+'" onclick="copyDish(event,\''+item.dishName.replace(/'/g,"\\'")+'\')">📱 Open in Swiggy</a>'+
+    '</div>'+
+    '<div style="padding:0 14px 12px;font-size:11px;color:var(--sub)">Tap copies dish name — paste it in Swiggy\'s menu search 🔍</div>';
   return card;
+}
+
+// Copy dish name so user can paste into Swiggy's in-restaurant search
+function copyDish(e, name) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(name).catch(function(){});
+  } else {
+    var ta = document.createElement('textarea');
+    ta.value = name; document.body.appendChild(ta);
+    ta.select(); try { document.execCommand('copy'); } catch(e) {}
+    document.body.removeChild(ta);
+  }
+  // Small toast
+  var t = document.createElement('div');
+  t.textContent = '📋 "' + name + '" copied — paste in Swiggy search';
+  t.style.cssText = 'position:fixed;bottom:70px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:24px;font-size:13px;z-index:999;box-shadow:0 4px 16px rgba(0,0,0,.25)';
+  document.body.appendChild(t);
+  setTimeout(function(){ t.remove(); }, 2500);
 }
 
 function mkZomatoCard() {
