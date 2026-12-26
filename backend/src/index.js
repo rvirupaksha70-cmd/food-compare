@@ -75,6 +75,10 @@ function parseResults(data, query, vegFilter) {
       const cc = card && card.card && card.card.card;
       if (!cc || !cc.dishes || !cc.restaurant) return;
       const rest = cc.restaurant.info;
+      // Skip closed restaurants
+      const av = rest.availability || {};
+      if (av.opened === false || av.closed === true) return;
+
       cc.dishes.forEach(function(dish) {
         const info = dish.info;
         if (!info || !info.price || info.inStock === 0) return;
@@ -95,10 +99,10 @@ function parseResults(data, query, vegFilter) {
           distanceKm  : (rest.sla && rest.sla.lastMileTravel) || null,
           isRestaurant: false,
           isBestseller: !!(info.ribbon && info.ribbon.text && info.ribbon.text.toLowerCase().includes('bestseller')),
-          deepLink    : 'swiggy://menu?restaurantId=' + rest.id,
-          webLink     : 'https://www.swiggy.com/city/' +
-                        ((rest.slugs && rest.slugs.city) || 'hyderabad') + '/' +
-                        ((rest.slugs && rest.slugs.restaurant) || '') + '/ITAT',
+          // Universal link: on iPhone opens Swiggy app directly at this restaurant's menu;
+          // if app not installed, opens the restaurant page on the website.
+          appLink     : 'https://www.swiggy.com/restaurants/' +
+                        ((rest.slugs && rest.slugs.restaurant) || 'restaurant') + '-' + rest.id,
         });
       });
     });
@@ -109,6 +113,8 @@ function parseResults(data, query, vegFilter) {
       const cc = card && card.card && card.card.card;
       if (!cc || !cc.info) return;
       const rest = cc.info;
+      const av2 = rest.availability || {};
+      if (av2.opened === false || av2.closed === true) return;
       results.push({
         dishName    : rest.name,
         itemPrice   : null,
@@ -122,10 +128,8 @@ function parseResults(data, query, vegFilter) {
         costForTwo  : rest.costForTwo ? Math.round(rest.costForTwo / 100) : null,
         isRestaurant: true,
         isBestseller: false,
-        deepLink    : 'swiggy://menu?restaurantId=' + rest.id,
-        webLink     : 'https://www.swiggy.com/city/' +
-                      ((rest.slugs && rest.slugs.city) || 'hyderabad') + '/' +
-                      ((rest.slugs && rest.slugs.restaurant) || '') + '/ITAT',
+        appLink     : 'https://www.swiggy.com/restaurants/' +
+                      ((rest.slugs && rest.slugs.restaurant) || 'restaurant') + '-' + rest.id,
       });
     });
 
