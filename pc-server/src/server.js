@@ -201,7 +201,8 @@ async function zomatoCartTotal(dishName, lat, lng, link) {
     const words  = needle.split(' ').filter(w => w.length > 2);
     let added = false;
     for (let s = 0; s < 30 && !added; s++) {
-      added = await page.evaluate(function(needle, words) {
+      added = await page.evaluate(function(args) {
+        const needle = args.needle, words = args.words;
         const norm = t => (t||'').toLowerCase().replace(/\s+/g,' ').trim();
         const all = Array.from(document.querySelectorAll('div,section,li'));
         for (const el of all) {
@@ -217,7 +218,7 @@ async function zomatoCartTotal(dishName, lat, lng, link) {
           }
         }
         return false;
-      }, needle, words);
+      }, { needle: needle, words: words });
       if (!added) { await page.evaluate(() => window.scrollBy(0, 800)); await page.waitForTimeout(600); }
     }
     if (!added) throw new Error('Dish not found on Zomato menu: ' + dishName);
@@ -340,7 +341,8 @@ async function findAndAddDish(page, dishName) {
 
   // Scroll through the page clicking any visible ADD button for our dish
   for (let scroll = 0; scroll < 30; scroll++) {
-    const clicked = await page.evaluate(function(needle, words) {
+    const clicked = await page.evaluate(function(args) {
+      const needle = args.needle, words = args.words;
       const norm = function(t){ return (t||'').toLowerCase().replace(/\s+/g,' ').trim(); };
       // Walk all elements; find smallest element that contains dish name + an ADD button
       const all = Array.from(document.querySelectorAll('div,li,section'));
@@ -358,7 +360,7 @@ async function findAndAddDish(page, dishName) {
         }
       }
       return false;
-    }, needle, words);
+    }, { needle: needle, words: words });
     if (clicked) {
       await page.waitForTimeout(800);
       // Customisation popup? click first variant + confirm
