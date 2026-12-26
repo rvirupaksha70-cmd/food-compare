@@ -39,7 +39,7 @@ async function launchBrowser() {
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
     locale: 'en-IN',
     timezoneId: 'Asia/Kolkata',
-    geolocation: null,  // will be set per request
+    geolocation: { latitude: 17.3850, longitude: 78.4867 },  // default (updated per request)
     permissions: ['geolocation'],
   };
 
