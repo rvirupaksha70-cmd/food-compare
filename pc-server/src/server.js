@@ -20,8 +20,11 @@ const PORT = 3333;
 app.use(cors({ origin: '*' }));
 app.use(express.json());
 
-// ── Session storage (saves Swiggy login so you don't re-login every time) ──
-const SESSION_FILE = path.join(__dirname, '..', 'swiggy-session.json');
+// ── Session storage (saves logins so you don't re-login every time) ──
+const SESSION_FILE        = path.join(__dirname, '..', 'swiggy-session.json');
+const ZOMATO_SESSION_FILE = path.join(__dirname, '..', 'zomato-session.json');
+let zomatoContext = null;
+let zomatoReady   = false;
 
 let browser   = null;
 let context   = null;
@@ -94,8 +97,164 @@ async function launchBrowser() {
   // Keep the Swiggy window open so user can still log in later if needed
   isReady = true;
   loginMode = false;
-  console.log('[FoodCompare] ✅ Ready to fetch cart totals!');
+  console.log('[FoodCompare] ✅ Swiggy ready!');
+
+  // ── Zomato context + login ──
+  try {
+    await launchZomato(contextOptions);
+  } catch (e) {
+    console.log('[FoodCompare] ⚠️ Zomato setup failed: ' + e.message + ' — Swiggy still works.');
+  }
+
   console.log('[FoodCompare] TIP: keep this Chrome window open while using the app.\n');
+}
+
+async function launchZomato(contextOptions) {
+  console.log('\n[FoodCompare] Setting up Zomato...');
+  const sessionExists = fs.existsSync(ZOMATO_SESSION_FILE);
+  zomatoContext = await browser.newContext({
+    ...contextOptions,
+    ...(sessionExists ? { storageState: ZOMATO_SESSION_FILE } : {}),
+  });
+  const page = await zomatoContext.newPage();
+  await page.goto('https://www.zomato.com/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.waitForTimeout(3000);
+
+  const hasZomatoSession = async () => {
+    const cookies = await zomatoContext.cookies('https://www.zomato.com');
+    // Zomato sets 'jwt' / 'fbtrack' / session cookies when logged in
+    return cookies.some(c => c.name === 'jwt' || c.name === 'PHPSESSID' || c.name === 'zomato_login' || c.name === '_zomato_session');
+  };
+
+  if (await hasZomatoSession()) {
+    console.log('[FoodCompare] ✅ Zomato session already active!');
+    zomatoReady = true;
+    return;
+  }
+
+  console.log('[FoodCompare] ⚡ Zomato window is open — please LOG IN (Google or phone number).');
+  console.log('[FoodCompare] Waiting up to 10 minutes for Zomato login...');
+  const deadline = Date.now() + 10 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 3000));
+    try {
+      if (await hasZomatoSession()) {
+        await zomatoContext.storageState({ path: ZOMATO_SESSION_FILE });
+        console.log('[FoodCompare] ✅ Zomato login detected! Session saved.');
+        zomatoReady = true;
+        return;
+      }
+    } catch (e) {}
+  }
+  console.log('[FoodCompare] ⚠️ No Zomato login detected — Zomato prices will be limited.');
+  zomatoReady = true; // still try without login (public prices work)
+}
+
+// ── ZOMATO SEARCH: dish near location → list of {dishName,restaurant,price,rating,link} ──
+async function zomatoSearch(dishName, lat, lng) {
+  const page = await zomatoContext.newPage();
+  try {
+    await zomatoContext.setGeolocation({ latitude: parseFloat(lat), longitude: parseFloat(lng) });
+    // Zomato search URL (dishes tab). City slug is derived from GPS server-side via cookie.
+    await page.goto('https://www.zomato.com/search?q=' + encodeURIComponent(dishName) + '&type=item',
+      { waitUntil: 'domcontentloaded', timeout: 40000 });
+    await page.waitForTimeout(4000);
+
+    const results = await page.evaluate(function() {
+      const out = [];
+      // Zomato dish cards link to restaurant pages; find anchors containing a price
+      const anchors = Array.from(document.querySelectorAll('a[href*="/order"], a[href*="zomato.com/"]'));
+      const seen = new Set();
+      for (const a of anchors) {
+        const card = a.closest('div[class*="sc-"], div');
+        if (!card) continue;
+        const text = (card.innerText || '').replace(/\s+/g, ' ').trim();
+        const m = text.match(/₹\s*(\d+)/);
+        if (!m) continue;
+        const price = parseInt(m[1], 10);
+        // heuristics: first line = dish name, find restaurant-ish line
+        const lines = (card.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+        const dish = lines[0] || '';
+        let rest = lines.find(l => l.length > 2 && l !== dish && !/₹|★|min|km/.test(l)) || '';
+        const rate = (text.match(/(\d\.\d)★?/) || [])[1] || null;
+        const key = dish + '|' + rest;
+        if (seen.has(key) || !dish) continue;
+        seen.add(key);
+        out.push({ dishName: dish, restaurant: rest, itemPrice: price, rating: rate, link: a.href });
+      }
+      return out.slice(0, 30);
+    });
+    return results;
+  } finally { await page.close(); }
+}
+
+// ── ZOMATO CART TOTAL: open restaurant link, add dish, read checkout total ──
+async function zomatoCartTotal(dishName, lat, lng, link) {
+  const page = await zomatoContext.newPage();
+  try {
+    await zomatoContext.setGeolocation({ latitude: parseFloat(lat), longitude: parseFloat(lng) });
+    await page.goto(link, { waitUntil: 'domcontentloaded', timeout: 40000 });
+    await page.waitForTimeout(4000);
+
+    // Find dish and click ADD
+    const needle = dishName.toLowerCase();
+    const words  = needle.split(' ').filter(w => w.length > 2);
+    let added = false;
+    for (let s = 0; s < 30 && !added; s++) {
+      added = await page.evaluate(function(needle, words) {
+        const norm = t => (t||'').toLowerCase().replace(/\s+/g,' ').trim();
+        const all = Array.from(document.querySelectorAll('div,section,li'));
+        for (const el of all) {
+          const txt = norm(el.innerText);
+          if (!txt.includes(needle) && !words.every(w => txt.includes(w))) continue;
+          const btns = el.querySelectorAll('button, [role="button"], div');
+          for (const b of btns) {
+            const bt = norm(b.innerText);
+            if (/^add/.test(bt) || bt === 'add +') {
+              const r = b.getBoundingClientRect();
+              if (r.width && r.height) { b.click(); return true; }
+            }
+          }
+        }
+        return false;
+      }, needle, words);
+      if (!added) { await page.evaluate(() => window.scrollBy(0, 800)); await page.waitForTimeout(600); }
+    }
+    if (!added) throw new Error('Dish not found on Zomato menu: ' + dishName);
+
+    await page.waitForTimeout(1500);
+    // Open cart
+    await page.goto('https://www.zomato.com/cart', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForTimeout(2500);
+    // Sometimes cart is a right-side panel — look for "View Cart"
+    await page.evaluate(function() {
+      const btn = Array.from(document.querySelectorAll('div,button,a')).find(b => /view cart/i.test(b.textContent||'') && b.getBoundingClientRect().width);
+      if (btn) btn.click();
+    });
+    await page.waitForTimeout(2000);
+
+    const totals = await page.evaluate(function() {
+      function pick(labelRe) {
+        const els = Array.from(document.querySelectorAll('div,span,p,td'));
+        for (const el of els) {
+          const t = (el.textContent||'').trim();
+          if (t.length > 90 || !labelRe.test(t)) continue;
+          const scope = (el.parentElement && el.parentElement.textContent) || t;
+          const m = scope.match(/₹\s*([\d,]+(?:\.\d+)?)/);
+          if (m) return parseFloat(m[1].replace(/,/g,''));
+        }
+        return 0;
+      }
+      const itemTotal   = pick(/item\s*total/i) || pick(/sub\s*total/i);
+      const deliveryFee = pick(/delivery\s*(fee|charge)/i);
+      const platformFee = pick(/platform\s*fee/i);
+      const taxes       = pick(/(gst|taxes|govt)/i);
+      const total       = pick(/to\s*pay/i) || pick(/grand\s*total/i) || pick(/total\s*bill/i) || pick(/total/i);
+      return { total, itemTotal, deliveryFee, platformFee, taxes };
+    });
+
+    return totals;
+  } finally { await page.close(); }
 }
 
 // ── SEARCH + CART TOTAL ─────────────────────────────────────────────────────
@@ -316,7 +475,7 @@ async function clearCart(page) {
 // ── API ROUTES ───────────────────────────────────────────────────────────────
 
 app.get('/health', function(req, res) {
-  res.json({ ok: true, ready: isReady, loginMode: loginMode });
+  res.json({ ok: true, ready: isReady, zomatoReady: !!zomatoReady, loginMode: loginMode });
 });
 
 // ── Cloudflare quick tunnel (trycloudflare.com — free, no password page) ─────
@@ -367,6 +526,25 @@ app.get('/cart-total', async function(req, res) {
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+});
+
+// ── ZOMATO endpoints ─────────────────────────────────────────────────────────
+app.get('/zomato-search', async function(req, res) {
+  const { dish, lat, lng } = req.query;
+  if (!dish || !lat || !lng) return res.status(400).json({ error: 'dish, lat, lng required' });
+  if (!zomatoReady) return res.status(503).json({ error: 'Zomato not ready yet — log into Zomato in the PC browser first' });
+  try {
+    res.json({ results: await zomatoSearch(dish, lat, lng) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/zomato-cart-total', async function(req, res) {
+  const { dish, lat, lng, link } = req.query;
+  if (!dish || !lat || !lng || !link) return res.status(400).json({ error: 'dish, lat, lng, link required' });
+  if (!zomatoReady) return res.status(503).json({ error: 'Zomato not ready yet' });
+  try {
+    res.json(await zomatoCartTotal(dish, lat, lng, link));
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // ── START ────────────────────────────────────────────────────────────────────
