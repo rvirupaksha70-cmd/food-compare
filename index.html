@@ -675,8 +675,7 @@ function mkSwiggyCard(item, idx, isBest, calc) {
     (badges?'<div class="cbadges">'+badges+'</div>':'')+
     offerHtml+
     '<div class="cbtns">'+
-      '<a class="bapp" href="'+item.deepLink+'" onclick="openSwiggy(event,\''+item.deepLink+'\',\''+item.webLink+'\')">📱 Open Swiggy</a>'+
-      '<a class="bweb" href="'+item.webLink+'" target="_blank">🌐 Web</a>'+
+      '<a class="bapp" href="'+item.appLink+'" target="_blank">📱 Open in Swiggy</a>'+
     '</div>';
   return card;
 }
@@ -707,16 +706,12 @@ function mkZomatoCard() {
     '<div class="zmeta">1. Tap "Open Zomato" → 2. Find <strong>'+currentQuery+'</strong> → 3. Note the cart price → 4. Enter here:</div>'+
     '<div class="zprow"><span class="rs">₹</span><input type="number" inputmode="decimal" placeholder="e.g. 199" value="'+(zomatoPrice!==null?zomatoPrice:'')+'" oninput="setZ(this.value)"/></div>'+
     '<div class="cbtns">'+
-      '<a class="bapp" href="'+deepLink+'" onclick="openZomato(event,\''+deepLink+'\',\''+webLink+'\')">📱 Open Zomato</a>'+
-      '<a class="bweb" href="'+webLink+'" target="_blank">🌐 Web</a>'+
+      '<a class="bapp" href="'+webLink+'" target="_blank">📱 Open Zomato</a>'+
     '</div>';
   return card;
 }
 
 function setZ(v) { zomatoPrice=v===''?null:parseFloat(v); renderAll(); }
-
-function openSwiggy(e,deep,web) { e.preventDefault(); window.location.href=deep; setTimeout(function(){ window.open(web,'_blank'); },1500); }
-function openZomato(e,deep,web) { e.preventDefault(); window.location.href=deep; setTimeout(function(){ window.location.href=web; },2000); }
 
 // ── WINNER ──
 function renderWinner() {
