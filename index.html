@@ -257,6 +257,9 @@ var PC_API = localStorage.getItem('fc_pc_api') || '';  // user's home PC server 
 var lat = null, lng = null;
 var currentQuery = '';
 var swiggyData = [];
+var zomatoData = [];        // auto Zomato results from PC server
+var zReal = {};             // zomato idx -> real cart totals
+var pcZomatoReady = false;
 var zomatoPrice = null;
 var sortBy = 'price-asc';
 var vegFilter = 0; // 0=all, 1=veg, -1=nonveg
@@ -273,9 +276,10 @@ function setPcApi(url) {
   if (!PC_API) { el.textContent=''; el.style.color=''; return; }
   el.textContent = 'checking…'; el.style.color='#f59e0b';
   fetch(PC_API + '/health').then(function(r){return r.json();}).then(function(d) {
-    el.textContent = d.ready ? '✅ PC server connected' : '⏳ PC server starting…';
+    pcZomatoReady = !!d.zomatoReady;
+    el.textContent = d.ready ? (pcZomatoReady ? '✅ PC connected (Swiggy+Zomato)' : '✅ PC connected (Swiggy)') : '⏳ PC server starting…';
     el.style.color = d.ready ? 'var(--green)' : '#f59e0b';
-  }).catch(function(){ el.textContent = '❌ Not reachable'; el.style.color='var(--red)'; });
+  }).catch(function(){ pcZomatoReady=false; el.textContent = '❌ Not reachable'; el.style.color='var(--red)'; });
 }
 
 // Fetch real cart total from PC server for a specific card
@@ -494,6 +498,15 @@ function go() {
     }).catch(function() {
       swiggyData = []; btn.textContent = 'Search'; btn.classList.remove('busy'); renderAll();
     });
+
+  // Zomato auto-results via PC server (if connected)
+  zomatoData = []; zReal = {};
+  if (PC_API && pcZomatoReady) {
+    fetch(PC_API + '/zomato-search?dish=' + encodeURIComponent(q) + '&lat=' + lat + '&lng=' + lng)
+      .then(function(r){ return r.json(); })
+      .then(function(d) { zomatoData = d.results || []; renderAll(); })
+      .catch(function(){});
+  }
 }
 
 // ── SORT ──
@@ -599,8 +612,72 @@ function renderAll() {
   }
 
   var zlbl=document.createElement('div'); zlbl.className='seclbl'; zlbl.style.paddingTop='8px';
-  zlbl.textContent='🔴 Zomato — tap to check price'; c.appendChild(zlbl);
-  c.appendChild(mkZomatoCard());
+  zlbl.textContent = zomatoData.length ? '🔴 Zomato — '+zomatoData.length+' results (auto)' : '🔴 Zomato — tap to check price';
+  c.appendChild(zlbl);
+
+  if (zomatoData.length) {
+    // Auto Zomato results from PC server
+    var zAll=[];
+    swiggyData.forEach(function(item,idx){ if(item.itemPrice!==null){ var f=calcFinal(idx); zAll.push(f.final||item.itemPrice); }});
+    zomatoData.forEach(function(z,i){ zAll.push((zReal[i]&&zReal[i].total)||z.itemPrice); });
+    var zMin = zAll.length ? Math.min.apply(null,zAll) : null;
+    zomatoData.forEach(function(z,i){
+      var fp = (zReal[i]&&zReal[i].total)||z.itemPrice;
+      c.appendChild(mkZomatoAutoCard(z,i,fp===zMin&&zAll.length>1));
+    });
+  } else {
+    c.appendChild(mkZomatoCard());
+  }
+}
+
+function mkZomatoAutoCard(z, idx, isBest) {
+  var real = zReal[idx];
+  var card = document.createElement('div'); card.className='card'+(isBest?' best':'');
+  var priceHtml;
+  if (real && real.total) {
+    priceHtml = '<div class="cpval-strike">₹'+z.itemPrice+'</div><div class="cpval final'+(isBest?' green':'')+'">₹'+real.total+'</div><div class="cplbl">real cart price</div>';
+  } else {
+    priceHtml = '<div class="cpval'+(isBest?' green':'')+'">₹'+z.itemPrice+'</div><div class="cplbl">item price</div>';
+  }
+  var realHtml = '';
+  if (real && real.total) {
+    realHtml = '<div class="offer-result" style="margin:0 14px 10px">'
+      + '<div style="font-size:11px;font-weight:700;color:var(--blue);margin-bottom:4px">✅ Real cart (Zomato)</div>'
+      + '<div class="offer-result-row"><span>Item</span><span>₹'+z.itemPrice+'</span></div>'
+      + (real.deliveryFee?'<div class="offer-result-row"><span>Delivery</span><span>₹'+real.deliveryFee+'</span></div>':'')
+      + (real.platformFee?'<div class="offer-result-row"><span>Platform fee</span><span>₹'+real.platformFee+'</span></div>':'')
+      + (real.taxes?'<div class="offer-result-row"><span>Taxes</span><span>₹'+real.taxes+'</span></div>':'')
+      + '<div class="offer-result-row total"><span>To pay</span><span>₹'+real.total+'</span></div></div>';
+  }
+  card.innerHTML =
+    '<div class="ctop">'+
+      '<div class="cico" style="background:#fff0f0">🔴</div>'+
+      '<div class="cleft">'+
+        '<div class="csrc">Zomato</div>'+
+        '<div class="cdish">'+z.dishName+'</div>'+
+        '<div class="crest">'+z.restaurant+'</div>'+
+      '</div>'+
+      '<div class="cprc">'+priceHtml+'</div>'+
+    '</div>'+
+    (isBest?'<div class="cbadges"><span class="badge b0">✓ CHEAPEST</span></div>':'')+
+    realHtml+
+    '<div class="cbtns">'+
+      '<button class="bapp" style="flex:2" onclick="fetchZomatoReal('+idx+',this)">💰 '+(real?'Re-check':'Fetch Real Cart Price')+'</button>'+
+      '<a class="bweb" href="'+z.link+'" target="_blank">Open</a>'+
+    '</div>';
+  return card;
+}
+
+function fetchZomatoReal(idx, btn) {
+  var z = zomatoData[idx];
+  btn.textContent='⏳ Fetching…'; btn.disabled=true;
+  fetch(PC_API + '/zomato-cart-total?dish=' + encodeURIComponent(z.dishName) + '&lat=' + lat + '&lng=' + lng + '&link=' + encodeURIComponent(z.link))
+    .then(function(r){return r.json();})
+    .then(function(d){
+      if (d.error) { alert(d.error); }
+      else { zReal[idx]=d; }
+      renderAll();
+    }).catch(function(){ alert('PC server not reachable'); renderAll(); });
 }
 
 function mkSwiggyCard(item, idx, isBest, calc) {
@@ -737,6 +814,7 @@ function renderWinner() {
   var banner=document.getElementById('winner'), all=[];
   swiggyData.forEach(function(item,idx){ if(item.itemPrice===null)return; var f=calcFinal(idx); all.push({p:f.final||item.itemPrice,n:item.restaurant+' (Swiggy)'}); });
   if (zomatoPrice!==null) all.push({p:zomatoPrice,n:'Zomato'});
+  zomatoData.forEach(function(z,i){ if (zReal[i] && zReal[i].total) all.push({p:zReal[i].total,n:z.restaurant+' (Zomato)'}); });
   if (all.length<2){banner.classList.remove('show');return;}
   var minP=Math.min.apply(null,all.map(function(x){return x.p;}));
   var maxP=Math.max.apply(null,all.map(function(x){return x.p;}));
