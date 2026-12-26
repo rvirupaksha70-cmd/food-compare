@@ -188,6 +188,58 @@ async function zomatoSearch(dishName, lat, lng) {
   } finally { await page.close(); }
 }
 
+// ── OFFERS: scrape Swiggy + Zomato offer pages near the user ───────────────
+async function scrapeOffersPage(page, url) {
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 40000 });
+  await page.waitForTimeout(5000);
+  // Scroll to load lazy content
+  for (let i = 0; i < 6; i++) { await page.evaluate(() => window.scrollBy(0, 900)); await page.waitForTimeout(500); }
+  return await page.evaluate(function() {
+    const out = [];
+    const seen = new Set();
+    const nodes = Array.from(document.querySelectorAll('a,div,section,li'));
+    for (const el of nodes) {
+      const t = (el.innerText || '').replace(/\s+/g, ' ').trim();
+      if (t.length < 8 || t.length > 220) continue;
+      // Look for offer-like text: % OFF, FLAT ₹, coupon/code words
+      if (!/(\d+\s*%\s*off|flat\s*₹|free\s*delivery|\bcode[:\s]*[A-Z0-9]+|use\s*code|save\s*₹|get\s*₹|buy\s*1\s*get\s*1)/i.test(t)) continue;
+      // Avoid mega containers — only take reasonably small cards
+      if (el.children.length > 15) continue;
+      const a = el.closest('a') || el.querySelector('a');
+      const link = a ? a.href : '';
+      const key = t.substring(0, 80);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const codeM = t.match(/\b(?:code|use)\s*[:\-]?\s*([A-Z][A-Z0-9]{3,})/);
+      out.push({ title: t, code: codeM ? codeM[1] : null, link });
+    }
+    return out.slice(0, 40);
+  });
+}
+
+app.get('/offers', async function(req, res) {
+  const { lat, lng } = req.query;
+  if (!lat || !lng) return res.status(400).json({ error: 'lat, lng required' });
+  const offers = { swiggy: [], zomato: [] };
+  if (isReady && context) {
+    try {
+      await context.setGeolocation({ latitude: parseFloat(lat), longitude: parseFloat(lng) });
+      const p = await context.newPage();
+      try { offers.swiggy = await scrapeOffersPage(p, 'https://www.swiggy.com/offers-near-me'); }
+      finally { await p.close(); }
+    } catch (e) { console.error('swiggy offers:', e.message); }
+  }
+  if (zomatoReady && zomatoContext) {
+    try {
+      await zomatoContext.setGeolocation({ latitude: parseFloat(lat), longitude: parseFloat(lng) });
+      const p = await zomatoContext.newPage();
+      try { offers.zomato = await scrapeOffersPage(p, 'https://www.zomato.com/offers'); }
+      finally { await p.close(); }
+    } catch (e) { console.error('zomato offers:', e.message); }
+  }
+  res.json(offers);
+});
+
 // ── ZOMATO CART TOTAL: open restaurant link, add dish, read checkout total ──
 async function zomatoCartTotal(dishName, lat, lng, link) {
   const page = await zomatoContext.newPage();
