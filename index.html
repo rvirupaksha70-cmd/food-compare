@@ -212,6 +212,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;backg
     <span id="pcApiStatus" style="font-size:11px;color:var(--sub);white-space:nowrap"></span>
   </div>
   <button id="offersBtn" onclick="fetchOffers()" style="display:none;margin-top:8px;width:100%;padding:11px;background:#fff7ed;border:1.5px solid #fed7aa;border-radius:10px;font-size:13px;font-weight:700;color:#c2410c;cursor:pointer">🏷 View all offers near you (Swiggy + Zomato)</button>
+  <button id="allRealBtn" onclick="fetchAllReal(this)" style="display:none;margin-top:6px;width:100%;padding:11px;background:var(--blue);border:none;border-radius:10px;font-size:13px;font-weight:700;color:#fff;cursor:pointer">💰 Get ALL real cart prices (top 10 — takes ~2 min)</button>
 </div>
 
 <!-- FILTER BAR -->
@@ -281,6 +282,7 @@ function setPcApi(url) {
     el.textContent = d.ready ? (pcZomatoReady ? '✅ PC connected (Swiggy+Zomato)' : '✅ PC connected (Swiggy)') : '⏳ PC server starting…';
     el.style.color = d.ready ? 'var(--green)' : '#f59e0b';
     document.getElementById('offersBtn').style.display = d.ready ? 'block' : 'none';
+    document.getElementById('allRealBtn').style.display = d.ready ? 'block' : 'none';
   }).catch(function(){ pcZomatoReady=false; el.textContent = '❌ Not reachable'; el.style.color='var(--red)'; });
 }
 
@@ -669,6 +671,45 @@ function mkZomatoAutoCard(z, idx, isBest) {
       '<a class="bweb" href="'+z.link+'" target="_blank">Open</a>'+
     '</div>';
   return card;
+}
+
+// ── BATCH REAL PRICES: real cart total for top items in one go ──
+function fetchAllReal(btn) {
+  if (!PC_API || !lat || !lng) return;
+  // Build item list: first 10 swiggy results that have a price + link
+  var targets = [];
+  swiggyData.forEach(function(item, idx) {
+    if (item.itemPrice !== null && item.appLink && targets.length < 10)
+      targets.push({ idx: idx, dish: item.dishName, restaurant: item.restaurant, link: item.appLink });
+  });
+  if (!targets.length) { alert('Search first, then fetch real prices.'); return; }
+  btn.textContent = '⏳ Fetching ' + targets.length + ' real prices (~2 min)… keep PC browser visible';
+  btn.disabled = true;
+  var itemsParam = encodeURIComponent(JSON.stringify(targets.map(function(t){ return {dish:t.dish, restaurant:t.restaurant, link:t.link}; })));
+  fetch(PC_API + '/cart-totals?lat=' + lat + '&lng=' + lng + '&items=' + itemsParam, { timeout: 300000 })
+    .then(function(r){return r.json();})
+    .then(function(d) {
+      var ok = 0, fail = 0;
+      (d.results || []).forEach(function(res, i) {
+        var t = targets[i]; if (!t) return;
+        if (!offerState[t.idx]) offerState[t.idx] = {};
+        if (res.totalPayable) {
+          offerState[t.idx].realTotal     = res.totalPayable;
+          offerState[t.idx].realDelivery  = res.deliveryFee || 0;
+          offerState[t.idx].realPlatform  = res.platformFee || 0;
+          offerState[t.idx].realTaxes     = res.taxes || 0;
+          offerState[t.idx].realItemPrice = swiggyData[t.idx].itemPrice;
+          ok++;
+        } else { fail++; }
+      });
+      btn.textContent = '💰 Get ALL real cart prices (top 10)';
+      btn.disabled = false;
+      renderAll();
+      alert('Done: ' + ok + ' real prices fetched' + (fail ? ', ' + fail + ' failed (see PC window)' : ''));
+    }).catch(function(e) {
+      btn.textContent = '💰 Get ALL real cart prices (top 10)'; btn.disabled = false;
+      alert('Request failed — PC server unreachable or timed out.');
+    });
 }
 
 // ── OFFERS SECTION ──
